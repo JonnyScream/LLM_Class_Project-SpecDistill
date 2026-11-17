@@ -1,0 +1,14 @@
+bespokelabs-curator
+pydantic
+openai
+transformers
+peft
+trl
+bitsandbytes
+accelerate
+scikit-learn
+pandas
+numpy
+tqdm
+python-dotenv
+sentencepiece
