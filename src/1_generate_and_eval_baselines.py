@@ -3,14 +3,18 @@ import gc
 import json
 import os
 import random
+import re
 import time
+import numpy as np
 import pandas as pd
 import torch
-import re
 from pydantic import BaseModel, field_validator, model_validator
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report, cohen_kappa_score, confusion_matrix
+from sklearn.model_selection import StratifiedKFold, cross_val_score
 
 LABELS = ["EXACT_MATCH", "PARTIAL_OR_NEGOTIABLE", "CONSTRAINT_VIOLATION", "IRRELEVANT"]
 
@@ -18,27 +22,27 @@ IN_DOMAIN = [
     "Living Room Furniture (Sofas, Desks, Tables)",
     "Laptops & PC Hardware",
     "Home Appliances (Dryers, Refrigerators, Coffee Machines)",
-    "Musical Instruments (Guitars, Keyboards)"
+    "Musical Instruments (Guitars, Keyboards)",
 ]
 
 OOD = [
     "Electric Bikes & Scooters",
     "DSLR/Mirrorless Cameras & Lenses",
-    "Baby Strollers & Cribs"
+    "Baby Strollers & Cribs",
 ]
 
 PERSONAS = [
     "hurried mobile typer with slang, abbreviations, and minimal punctuation",
     "verbose spec-dumper listing messy technical details in one block",
     "moving-out seller mentioning floor number, stairs, or elevator constraints",
-    "casual private seller omitting one or two secondary specifications"
+    "casual private seller omitting one or two secondary specifications",
 ]
 
 TRAPS = [
     "implicit hardware or model compatibility (e.g., CPU generation, lens mount, battery voltage)",
     "unit conversion or indirect math (e.g., mm vs meters, or base price + missing part cost exceeding budget)",
     "subtle material, defect, or logistical dealbreaker buried inside an enthusiastic listing",
-    "hard positive with negation words or different units that actually satisfies all constraints"
+    "hard positive with negation words or different units that actually satisfies all constraints",
 ]
 
 FEW_SHOT_EXAMPLES = (
@@ -71,14 +75,12 @@ class MarketPair(BaseModel):
     def normalize_keys(cls, data):
         if not isinstance(data, dict):
             return data
-        # Map common key variations Llama-3.1-8B might output
         if "buyer" in data and "buyer_request" not in data:
             data["buyer_request"] = data["buyer"]
         if "listing" in data and "c2c_listing" not in data:
             data["c2c_listing"] = data["listing"]
         if "reasoning" in data and "explanation" not in data:
             data["explanation"] = data["reasoning"]
-        # Reject nested dicts cleanly instead of crashing unexpectedly
         for k in ("buyer_request", "c2c_listing", "explanation"):
             if k in data and isinstance(data[k], dict):
                 raise ValueError(f"Nested dict not allowed for {k}")
@@ -154,6 +156,119 @@ def extract_valid_json(raw_text: str):
         return None
 
 
+def print_eda_stats(records: list[dict], split_name: str):
+    if not records:
+        return
+    df = pd.DataFrame(records)
+    df["buyer_words"] = df["buyer_request"].apply(lambda x: len(str(x).split()))
+    df["listing_words"] = df["c2c_listing"].apply(lambda x: len(str(x).split()))
+    df["buyer_chars"] = df["buyer_request"].apply(lambda x: len(str(x)))
+    df["listing_chars"] = df["c2c_listing"].apply(lambda x: len(str(x)))
+
+    print(f"\n--- EDA Summary: {split_name} (n={len(df)}) ---")
+    print("Class Distribution:")
+    for lbl in LABELS:
+        cnt = int((df["target_label"] == lbl).sum())
+        print(f"  - {lbl:<22}: {cnt:>4} ({cnt / len(df):.1%})")
+
+    print(
+        f"Avg Length -> Buyer: {df['buyer_words'].mean():.1f} words ({df['buyer_chars'].mean():.0f} chars) | "
+        f"Listing: {df['listing_words'].mean():.1f} words ({df['listing_chars'].mean():.0f} chars)"
+    )
+    if "trap_type" in df.columns:
+        print("Trap Type Distribution:")
+        for trap, cnt in df["trap_type"].value_counts().items():
+            print(f"  - {trap[:45]:<45}: {cnt:>4} ({cnt / len(df):.1%})")
+
+
+def run_tfidf_leak_check(file_path: str) -> dict:
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"File not found for TF-IDF check: {file_path}")
+
+    with open(file_path, "r", encoding="utf-8") as f:
+        records = [json.loads(line) for line in f if line.strip()]
+    if len(records) < 12:
+        raise ValueError(f"Need at least 12 samples in {file_path} for cross-validated TF-IDF check.")
+
+    texts = [f"{r['buyer_request']} [SEP] {r['c2c_listing']}" for r in records]
+    labels = [r["target_label"] for r in records]
+
+    min_class_count = min(pd.Series(labels).value_counts())
+    n_splits = min(5, int(min_class_count))
+    if n_splits < 2:
+        raise ValueError("Not enough samples per class for StratifiedKFold TF-IDF check.")
+
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), max_features=3000, stop_words="english")
+    X = vectorizer.fit_transform(texts)
+    clf = LogisticRegression(max_iter=1000, random_state=42)
+
+    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+    acc_scores = cross_val_score(clf, X, labels, cv=cv, scoring="accuracy")
+    f1_scores = cross_val_score(clf, X, labels, cv=cv, scoring="f1_macro")
+
+    mean_acc = float(np.mean(acc_scores))
+    mean_f1 = float(np.mean(f1_scores))
+    passed = mean_acc <= 0.45
+
+    print(f"\n--- TF-IDF Lexical Leakage Check ({os.path.basename(file_path)}) ---")
+    print(f"5-Fold CV Accuracy : {mean_acc:.2%} (Target: ~25%-40%, Gate: <=45%)")
+    print(f"5-Fold CV Macro-F1 : {mean_f1:.4f}")
+    print(f"Anti-Shortcut Gate : {'PASSED (No trivial keyword shortcuts)' if passed else 'WARNING (High lexical leakage detected)'}")
+
+    return {
+        "file": file_path,
+        "n_samples": len(records),
+        "tfidf_cv_accuracy": mean_acc,
+        "tfidf_cv_macro_f1": mean_f1,
+        "anti_shortcut_gate_passed": passed,
+    }
+
+
+def compute_human_kappa(csv_path: str = "data/human_eval_subset.csv") -> dict:
+    if not os.path.exists(csv_path):
+        raise FileNotFoundError(f"Human evaluation CSV not found: {csv_path}")
+
+    df = pd.read_csv(csv_path)
+    if "human_label" not in df.columns or "target_label" not in df.columns:
+        raise ValueError("CSV must contain 'target_label' and 'human_label' columns.")
+
+    annotated = df[df["human_label"].notna() & (df["human_label"].astype(str).str.strip() != "")].copy()
+    if annotated.empty:
+        print(f"\n[Cohen's Kappa] No annotated rows found in {csv_path}. Fill in the 'human_label' column first.")
+        return {"annotated_count": 0, "cohens_kappa": None}
+
+    y_teacher = annotated["target_label"].astype(str).str.strip().str.upper().tolist()
+    y_human = annotated["human_label"].astype(str).str.strip().str.upper().tolist()
+
+    invalid = [lbl for lbl in y_human if lbl not in LABELS]
+    if invalid:
+        raise ValueError(f"Invalid human_label values found: {set(invalid)}. Must be one of {LABELS}")
+
+    kappa = float(cohen_kappa_score(y_teacher, y_human, labels=LABELS))
+    raw_agree = float(accuracy_score(y_teacher, y_human))
+    passed = kappa >= 0.85
+
+    print(f"\n--- Labeling Reliability Protocol ({csv_path}) ---")
+    print(f"Annotated Samples   : {len(annotated)} / {len(df)}")
+    print(f"Raw Agreement       : {raw_agree:.2%}")
+    print(f"Cohen's Kappa       : {kappa:.4f} (Target: >= 0.85)")
+    print(f"Reliability Gate    : {'PASSED' if passed else 'BELOW TARGET (< 0.85)'}")
+
+    os.makedirs("results", exist_ok=True)
+    summary = {
+        "csv_path": csv_path,
+        "annotated_count": len(annotated),
+        "total_rows": len(df),
+        "raw_agreement": raw_agree,
+        "cohens_kappa": kappa,
+        "target_passed": passed,
+    }
+    with open("results/human_kappa.json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+    print("Saved Kappa report to results/human_kappa.json")
+    return summary
+
+
 def run_generation(mode: str, teacher_id: str, batch_size: int):
     os.makedirs("data", exist_ok=True)
     counts = {"train": 2000, "val": 300, "test": 400} if mode == "full" else {"train": 0, "val": 0, "test": 60}
@@ -169,15 +284,16 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
         '{"buyer_request": "...", "c2c_listing": "...", "explanation": "..."}'
     )
 
-
     def generate_split(categories, target_count, out_path):
         existing = []
         if os.path.exists(out_path):
             with open(out_path, "r", encoding="utf-8") as f:
-                existing = [json.loads(line) for line in f]
+                existing = [json.loads(line) for line in f if line.strip()]
         if len(existing) >= target_count:
             print(f"{out_path} already has {len(existing)} samples. Skipping.")
-            return existing[:target_count]
+            records = existing[:target_count]
+            print_eda_stats(records, os.path.basename(out_path))
+            return records
 
         data = list(existing)
         attempts, rejected = 0, 0
@@ -217,36 +333,48 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
                         pbar.update(1)
                     else:
                         rejected += 1
+                pbar.set_postfix(accepted=len(data), rejected=rejected)
         pbar.close()
         rej_rate = (rejected / max(attempts, 1)) * 100
         print(f"Saved {len(data)} samples to {out_path} (Rejected: {rejected}/{attempts} = {rej_rate:.1f}%)")
+        print_eda_stats(data, os.path.basename(out_path))
         return data
 
+    train_data = []
     if counts["train"] > 0:
-        generate_split(IN_DOMAIN, counts["train"], "data/train.jsonl")
+        train_data = generate_split(IN_DOMAIN, counts["train"], "data/train.jsonl")
         generate_split(IN_DOMAIN, counts["val"], "data/val.jsonl")
 
     test_path = "data/test_ood_dryrun.jsonl" if mode == "dry_run" else "data/test_ood.jsonl"
     test_data = generate_split(OOD, counts["test"], test_path)
 
-    if mode == "full":
-        subset = pd.DataFrame(test_data[:60])[["category", "trap_type", "buyer_request", "c2c_listing", "target_label"]]
-        subset["human_label"] = ""
-        subset.to_csv("data/human_eval_subset.csv", index=False)
-        print("Exported 60-sample human verification file to data/human_eval_subset.csv")
+    subset_count = min(60, len(test_data))
+    subset = pd.DataFrame(test_data[:subset_count])[["category", "trap_type", "buyer_request", "c2c_listing", "target_label"]]
+    subset["human_label"] = ""
+    subset.to_csv("data/human_eval_subset.csv", index=False)
+    print(f"\nExported {subset_count}-sample human verification file to data/human_eval_subset.csv")
 
     del model, tokenizer
     gc.collect()
     torch.cuda.empty_cache()
+
+    leak_target = "data/train.jsonl" if train_data else test_path
+    leak_report = run_tfidf_leak_check(leak_target)
+    os.makedirs("results", exist_ok=True)
+    with open("results/data_quality_report.json", "w", encoding="utf-8") as f:
+        json.dump(leak_report, f, indent=2)
 
 
 def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
     if not os.path.exists(test_file):
         raise FileNotFoundError(f"Test file {test_file} not found. Run --stage generate first.")
 
-    model, tokenizer = load_local_model(model_id)
     with open(test_file, "r", encoding="utf-8") as f:
-        samples = [json.loads(line) for line in f]
+        samples = [json.loads(line) for line in f if line.strip()]
+    if not samples:
+        raise ValueError(f"{test_file} is empty (0 samples). Run --stage generate to completion first.")
+
+    model, tokenizer = load_local_model(model_id)
 
     sys_prompt = (
         "You are a strict C2C marketplace constraint-matching classifier. "
@@ -304,11 +432,12 @@ def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", choices=["generate", "eval_baseline"], required=True)
+    parser.add_argument("--stage", choices=["generate", "eval_baseline", "check_quality", "kappa"], required=True)
     parser.add_argument("--mode", choices=["dry_run", "full"], default="dry_run")
     parser.add_argument("--model_id", default="Qwen/Qwen2.5-7B-Instruct")
     parser.add_argument("--teacher_model", default="meta-llama/Llama-3.1-8B-Instruct")
     parser.add_argument("--batch_size", type=int, default=4)
+    parser.add_argument("--kappa_file", default="data/human_eval_subset.csv")
     args = parser.parse_args()
 
     if args.stage == "generate":
@@ -316,3 +445,11 @@ if __name__ == "__main__":
     elif args.stage == "eval_baseline":
         fname = "data/test_ood_dryrun.jsonl" if args.mode == "dry_run" else "data/test_ood.jsonl"
         run_baseline_eval(args.model_id, fname, args.batch_size)
+    elif args.stage == "check_quality":
+        fname = "data/test_ood_dryrun.jsonl" if args.mode == "dry_run" else "data/train.jsonl"
+        with open(fname, "r", encoding="utf-8") as f:
+            recs = [json.loads(line) for line in f if line.strip()]
+        print_eda_stats(recs, os.path.basename(fname))
+        run_tfidf_leak_check(fname)
+    elif args.stage == "kappa":
+        compute_human_kappa(args.kappa_file)
