@@ -26,8 +26,9 @@ LABEL_DEFINITIONS = {
         "compatible model/specs, condition >= requested condition, and pickup/delivery logistics satisfied."
     ),
     "PARTIAL_OR_NEGOTIABLE": (
-        "The listing is for the EXACT requested product category and violates ZERO hard physical/technical constraints, "
-        "EXCEPT either (a) asking price is 10-15% above buyer's max budget while seller signals flexibility ('OBO', 'negotiable', 'open to offers'), "
+        "The listing is for the EXACT requested product category and violates ZERO hard physical/technical constraints "
+        "(keep ALL dimensions, weight, battery, and specs strictly within buyer limits!), EXCEPT either (a) asking price is "
+        "10-15% above buyer's max budget while seller signals flexibility ('OBO', 'negotiable', 'open to offers'), "
         "OR (b) one secondary non-fatal specification requested by the buyer is omitted from the listing and requires clarification."
     ),
     "CONSTRAINT_VIOLATION": (
@@ -39,6 +40,29 @@ LABEL_DEFINITIONS = {
         "The listing is NOT a valid product for sale matching the requested item: either (a) an accessory, case, bag, charger, "
         "battery, or spare part ONLY rather than the main product, (b) a completely different product category sharing surface keywords, "
         "or (c) a 'Looking to Buy / ISO / Wanted' post."
+    ),
+}
+
+LABEL_TEACHER_GUIDES = {
+    "EXACT_MATCH": (
+        "BLUEPRINT: Copy the exact product type and keep every numerical spec (weight, battery, dimensions) strictly inside "
+        "the buyer's limits. Use mixed units (e.g., cm vs inches) or valid negation phrasing ('not ground floor, 4th floor with elevator', 'no repairs needed')."
+    ),
+    "PARTIAL_OR_NEGOTIABLE": (
+        "BLUEPRINT: Keep EVERY physical/technical spec (weight, dimensions, capacity, battery, condition, pickup) 100% IDENTICAL "
+        "or strictly within buyer limits so NOTHING violates! ONLY make the price 10-15% higher than budget with 'OBO'/'negotiable', "
+        "OR omit one minor secondary detail (like battery cycles or exact weight) while staying within budget."
+    ),
+    "CONSTRAINT_VIOLATION": (
+        "BLUEPRINT: Keep the same product category and overlapping keywords, but introduce ONE clear hard dealbreaker: "
+        "either a converted dimension over max limit, an incompatible model/mount/voltage, a missing part cost pushing price over budget, "
+        "or a forbidden material/stairs dealbreaker."
+    ),
+    "IRRELEVANT": (
+        "BLUEPRINT: Do NOT list the requested main item for sale! Either: "
+        "(1) start c2c_listing with 'ISO:' or 'Looking to buy' as a wanted post, "
+        "(2) sell ONLY a small accessory/part (bag, case, charger, mount, cover, spare battery) in the first 5 words without selling the main unit, "
+        "or (3) sell a completely unrelated product category that shares a keyword."
     ),
 }
 
@@ -75,6 +99,14 @@ FORBIDDEN_CROSS_TOKENS = {
     "Musical Instruments (Guitars, Keyboards)": ["windows 11", "dslr", "stroller", "e-bike"],
 }
 
+ACCESSORY_KEYWORDS = (
+    "bag", "case", "charger", "battery", "mount", "organizer", "cover", "strap",
+    "protector", "stand", "holder", "cable", "adapter", "hood", "cap", "manual",
+    "box only", "shell", "pedal", "tire", "wheel", "rain cover", "cup holder"
+)
+
+ISO_KEYWORDS = ("iso", "looking to buy", "looking for", "wanted", "wtb", "in search of", "anyone selling")
+
 PERSONAS = [
     "hurried mobile typer with casual slang, abbreviations, and minimal punctuation",
     "verbose spec-dumper listing messy technical numbers and features in one dense block",
@@ -82,7 +114,6 @@ PERSONAS = [
     "casual private seller writing a natural, slightly unstructured second-hand listing",
 ]
 
-# Abstract, category-agnostic trap rules (no concrete cross-category nouns that leak into wrong domains)
 LABEL_TRAPS = {
     "EXACT_MATCH": [
         "hard positive with negation phrasing that genuinely satisfies the buyer's OR/logistics rule (e.g., 'not ground floor, 4th floor with wide elevator' or 'no repairs needed')",
@@ -90,7 +121,7 @@ LABEL_TRAPS = {
         "implicit model-number match where the listing states only a real product model/trim from this exact category that satisfies the buyer's technical requirement",
     ],
     "PARTIAL_OR_NEGOTIABLE": [
-        "asking price is 10-15% above the buyer's maximum budget while EVERY physical, dimensional, and technical constraint passes, and seller signals flexibility ('OBO' / 'negotiable')",
+        "asking price is 10-15% above the buyer's maximum budget while EVERY physical, dimensional, and technical constraint passes identically, and seller signals flexibility ('OBO' / 'negotiable')",
         "price and all stated specs strictly pass, EXCEPT seller omits one secondary detail requested by the buyer (e.g., exact weight, usage hours/cycles, or building elevator status)",
         "mixed measurement units that fit strictly inside buyer limits, paired with a slightly over-budget asking price (+10% to +15%) marked negotiable",
     ],
@@ -106,7 +137,6 @@ LABEL_TRAPS = {
     ],
 }
 
-# Lexical parity cues: inject 'OBO' / 'firm' naturally across ALL classes so TF-IDF cannot cheat on 'OBO'
 PRICE_CUE_DIRECTIVES = [
     "Include 'OBO' or 'open to offers' next to the seller's price in c2c_listing (while keeping the actual price logic strictly consistent with Target Label).",
     "State a firm asking price without using the letters 'OBO' or 'negotiable' (unless Target Label requires signaling price flexibility).",
@@ -170,7 +200,7 @@ class MarketPair(BaseModel):
         return v.strip()
 
 
-def is_consistent_sample(parsed: dict, category: str, target_label: str) -> bool:
+def is_consistent_sample(parsed: dict, category: str, target_label: str, trap_type: str) -> bool:
     buyer_lower = parsed["buyer_request"].lower()
     listing_lower = parsed["c2c_listing"].lower()
     exp_lower = parsed["explanation"].lower()
@@ -194,7 +224,7 @@ def is_consistent_sample(parsed: dict, category: str, target_label: str) -> bool
     if cat_keywords and not any(kw in buyer_lower for kw in cat_keywords):
         return False
 
-    # 4. Reject obvious Teacher self-contradictions between explanation and target_label
+    # 4. Programmatic label-specific consistency checks
     violation_cues = (
         "exceeds the buyer",
         "exceeds buyer",
@@ -208,15 +238,32 @@ def is_consistent_sample(parsed: dict, category: str, target_label: str) -> bool
         "doesn't match",
         "fails to meet",
     )
+
     if target_label == "EXACT_MATCH":
         if any(cue in exp_lower for cue in violation_cues):
             return False
-    elif target_label == "IRRELEVANT":
-        if "satisfies all" in exp_lower or "meets all the buyer" in exp_lower or "exact match" in exp_lower:
-            return False
+
     elif target_label == "PARTIAL_OR_NEGOTIABLE":
-        if "dealbreaker" in exp_lower or "deal-breaker" in exp_lower or "incompatible" in exp_lower:
+        if any(cue in exp_lower for cue in ("dealbreaker", "deal-breaker", "incompatible", "violates")):
             return False
+        if "10-15%" in trap_type or "over-budget" in trap_type:
+            if not any(cue in listing_lower for cue in ("obo", "negotiable", "offer", "flexible")):
+                return False
+
+    elif target_label == "IRRELEVANT":
+        if any(cue in exp_lower for cue in ("satisfies all", "meets all the buyer", "exact match")):
+            return False
+        if "ISO / Looking to Buy" in trap_type:
+            if not any(cue in listing_lower for cue in ISO_KEYWORDS):
+                return False
+        elif "accessory" in trap_type:
+            # Ensure an accessory keyword appears early and listing doesn't sell the full main item
+            first_60 = listing_lower[:60]
+            if not any(acc in listing_lower for acc in ACCESSORY_KEYWORDS):
+                return False
+            if re.match(r"^(for sale:?\s*)?(20\d\d\s+)?(used\s+|gently used\s+)?(canon|sony|nikon|specialized|haibike|graco|uppababy|britax)", first_60):
+                if not any(acc in first_60 for acc in ACCESSORY_KEYWORDS):
+                    return False
 
     return True
 
@@ -405,10 +452,10 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
         "You are an expert dataset creator for second-hand peer-to-peer (C2C) marketplaces (like Facebook Marketplace).\n"
         "Generate realistic, non-trivial pairs of (buyer_request, c2c_listing) strictly within the assigned Product Category and Target Label.\n"
         "CRITICAL RULES:\n"
-        "1. Stay 100% within the assigned Product Category. NEVER mention unrelated categories (e.g., never mention laptops in a stroller ad).\n"
+        "1. Stay 100% within the assigned Product Category. NEVER mention unrelated categories.\n"
         "2. 'buyer_request' MUST be written from a BUYER looking to purchase an item, with 3-4 specific constraints (max budget, max/min dimensions, specs, condition, pickup logistics). NEVER write a seller ad in 'buyer_request'.\n"
-        "3. 'c2c_listing' MUST be a realistic second-hand seller post matching the Seller Persona.\n"
-        "4. Check ALL numbers carefully: for EXACT_MATCH, every price and converted dimension MUST strictly satisfy <= max and >= min constraints.\n"
+        "3. 'c2c_listing' MUST be a realistic second-hand seller post matching the Seller Persona and Label Blueprint.\n"
+        "4. Check ALL numbers carefully: for EXACT_MATCH and PARTIAL_OR_NEGOTIABLE, NEVER accidentally change a weight, dimension, or spec to violate the buyer's limit!\n"
         "5. 'explanation' MUST be generated FIRST in the JSON and logically verify every constraint against the Target Label.\n"
         "6. Output ONLY valid JSON with plain string values:\n"
         '{"explanation": "...", "buyer_request": "...", "c2c_listing": "..."}'
@@ -435,7 +482,6 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
 
         with open(out_path, "a", encoding="utf-8") as f_out:
             while len(data) < target_count:
-                # Build exact remaining label pool so final dataset has exact 25% balance
                 needed_labels = []
                 for lbl in LABELS:
                     rem = max(0, per_class_quota - class_counts[lbl])
@@ -467,6 +513,7 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
                         f"Product Category (STRICT): {cat}\n"
                         f"Target Label: {target_lbl}\n"
                         f"Strict Label Definition: {LABEL_DEFINITIONS[target_lbl]}\n"
+                        f"{LABEL_TEACHER_GUIDES[target_lbl]}\n"
                         f"Seller Persona: {persona}\n"
                         f"Required Scenario / Trap: {trap}\n"
                         f"Pricing Style Cue: {price_cue}\n"
@@ -481,7 +528,7 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
                     if class_counts[lbl] >= per_class_quota:
                         continue
                     parsed = extract_valid_json(raw)
-                    if parsed and is_consistent_sample(parsed, attr["category"], lbl) and len(data) < target_count:
+                    if parsed and is_consistent_sample(parsed, attr["category"], lbl, attr["trap_type"]) and len(data) < target_count:
                         record = {
                             "category": attr["category"],
                             "seller_persona": attr["seller_persona"],
