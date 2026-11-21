@@ -2,27 +2,27 @@
 
 ## 1. Project Overview & Quantitative Targets
 * **Project Title:** SpecDistill: Distilling Implicit Product-Specification Reasoning into Compact LLMs for Unstructured C2C Search
-* **Objective:** Build an end-to-end repository that generates a synthetic multi-constraint C2C marketplace matching dataset and fine-tunes a compact LLM (`Qwen/Qwen2.5-7B-Instruct`) using PEFT (QLoRA) to outperform Zero-Shot/Few-Shot baselines on Out-of-Distribution (OOD) categories.
+* **Objective:** Build a 100% local, zero-API-cost pipeline on an **NVIDIA RTX 4070 Laptop GPU (8GB VRAM)** that generates a synthetic multi-constraint C2C marketplace matching dataset using a cross-family Teacher LLM (`meta-llama/Llama-3.1-8B-Instruct`) and fine-tunes a compact Student LLM (`Qwen/Qwen2.5-7B-Instruct`) using PEFT (QLoRA) to outperform Zero-Shot/Few-Shot baselines on Out-of-Distribution (OOD) categories.
 * **Quantitative Success Criteria:**
   1. **Dataset Calibration Target (Script 1):** Zero-Shot baseline (`Qwen/Qwen2.5-7B-Instruct`) achieves **~65% accuracy** on the OOD test set (proving the dataset avoids trivial keyword-matching shortcuts).
   2. **PEFT Generalization Target (Script 2):** QLoRA fine-tuned `Qwen/Qwen2.5-7B-Instruct` achieves **>85% accuracy** on the exact same held-out OOD test set.
 
 ---
 
-## 2. Course Methodology & Tooling Stack (Mandatory)
-Based on the course lectures (`Synthetic Data Generation` & `Labeling`), adhere strictly to these patterns:
-1. **Structured Synthetic Generation (`bespokelabs-curator` + `Pydantic`):**
-   * Use `bespokelabs.curator.LLM` subclassing (`prompt()`, `parse()`, `response_format=BaseModel`) for parallelized, schema-enforced structured data generation (with a clean fallback to standard `openai` structured outputs if needed).
-2. **Attributed Synthetic Generation (Attribute Grid):**
-   * To ensure diversity and avoid repetitive phrasing, define a multi-dimensional attribute space and sample combinations across:
+## 2. Local Hardware & Course Methodology Stack (Mandatory)
+1. **Strict 8GB VRAM Memory Discipline (RTX 4070 Ada Lovelace):**
+   * **Zero Remote APIs:** Do NOT use OpenAI, Gemini API, or remote Curator endpoints. Load all models locally via Hugging Face `transformers` + `bitsandbytes` in **4-bit NF4 quantization** (`bnb_4bit_compute_dtype=torch.bfloat16`, `bnb_4bit_use_double_quant=True`).
+   * **Single-Model-in-VRAM Isolation:** Never load the Teacher and Student models simultaneously. Script 1 must enforce separate execution via `--stage [generate | eval_baseline]`.
+   * **Conservative Batching & Checkpointing:** Use `batch_size=4` for generation/inference and incremental JSONL saving every 20 samples so progress is never lost.
+2. **Attributed Synthetic Generation (Attribute Grid + Pydantic):**
+   * Define a multi-dimensional attribute space and sample combinations across:
      * `category` (strictly partitioned between In-Domain and OOD)
      * `seller_persona` (e.g., hurried mobile typer with typos/slang, verbose spec-dumper, moving-out seller mentioning floor/elevator, casual seller omitting key specs)
      * `trap_type` (e.g., implicit hardware/model compatibility like CPU gen or lens mount, unit conversion `mm/cm/m` or hidden added cost math, subtle material/condition flaw buried in positive tone, or Hard Positive with negation words)
      * `target_label` (strictly balanced 25% per class)
-3. **Automated Quality Filtering (LLM-as-a-Judge):**
-   * Include a verification/filtering step (following Curator's `FilterWithPrompt` pattern) to discard malformed records, label leakage (e.g., explicitly writing "violation" inside the ad), or logically inconsistent pairs, logging the exact filter rate for EDA.
-4. **Labeling Reliability Protocol:**
-   * Export a 60-sample subset of `test_ood.jsonl` to `data/human_eval_subset.csv` (with blank `human_label` column) and include a utility function to compute **Cohen's Kappa** (`sklearn.metrics.cohen_kappa_score`).
+   * Validate every generated JSON object against a **Pydantic `BaseModel`** schema (`buyer_request`, `c2c_listing`, `label`, `trap_type`, `reasoning`). Discard and retry malformed outputs, logging the exact parse/filter rejection rate for EDA.
+3. **Labeling Reliability Protocol:**
+   * Export a 60-sample subset of `test_ood.jsonl` to `data/human_eval_subset.csv` (with a blank `human_label` column) and include a utility function to compute **Cohen's Kappa** (`sklearn.metrics.cohen_kappa_score`).
 
 ---
 
@@ -51,21 +51,25 @@ Based on the course lectures (`Synthetic Data Generation` & `Labeling`), adhere 
 
 ---
 
-## 5. Repository Structure & Deliverables to Generate Now
-Generate the complete repository skeleton (`README.md`, `requirements.txt`, `data/`, `src/`, `results/`, `models/`) with both core scripts ready to run on **Google Colab (T4 GPU, 16GB VRAM)**:
+## 5. Repository Structure & Deliverables
+Maintain clean repository folders (`data/`, `src/`, `results/`, `models/`, `Slides/`) with `requirements.txt`, `README.md`, and two modular scripts:
 
 ### File 1: `src/1_generate_and_eval_baselines.py`
-* **CLI Arguments:** `--mode [dry_run | full | eval_only]`, `--model_id "Qwen/Qwen2.5-7B-Instruct"`, `--teacher_model "gpt-4o-mini"`.
-  * `--mode dry_run`: Generates 60 OOD test samples (`data/test_ood_dryrun.jsonl`) + runs Zero-Shot & Few-Shot baselines to verify baseline accuracy is ~65%.
-  * `--mode full`: Generates full `data/train.jsonl` (2,000), `data/val.jsonl` (300), `data/test_ood.jsonl` (400), exports `data/human_eval_subset.csv`, logs EDA stats (length distribution, filter rate, class balance), and runs baselines.
-* **Baseline Evaluation:** Runs `Qwen/Qwen2.5-7B-Instruct` (4-bit NF4 via `bitsandbytes`) in **Zero-Shot** and **Few-Shot** (4-shot balanced) modes. Prints and saves (`results/baseline_metrics.json`) Accuracy, Macro-F1, Per-Class Recall/F1, Format Compliance Rate (`UNKNOWN` rate), and Confusion Matrix.
+* **CLI Arguments:**
+  * `--mode [dry_run | full]` (`dry_run` generates/evaluates 60 OOD samples in `data/test_ood_dryrun.jsonl`; `full` generates/evaluates Train 2,000, Val 300, and OOD Test 400).
+  * `--stage [generate | eval_baseline]` (strictly isolated so only one 8B model enters 8GB VRAM per process).
+  * `--teacher_model "meta-llama/Llama-3.1-8B-Instruct"`
+  * `--student_model "Qwen/Qwen2.5-7B-Instruct"`
+  * `--batch_size 4`
+* **Stage 1 (`--stage generate`):** Loads `meta-llama/Llama-3.1-8B-Instruct` in 4-bit NF4 (`bfloat16`), generates structured pairs using the Attribute Grid, validates via Pydantic, saves incrementally to `data/*.jsonl`, exports `data/human_eval_subset.csv`, and prints EDA stats (class balance, text lengths, rejection rate).
+* **Stage 2 (`--stage eval_baseline`):** Loads `Qwen/Qwen2.5-7B-Instruct` in 4-bit NF4 (`bfloat16`), runs **Zero-Shot** and **Few-Shot** (4-shot balanced) evaluation on the OOD test file, and saves Accuracy, Macro-F1, Per-Class Recall/F1, Format Compliance Rate (`UNKNOWN` rate), Latency, and Confusion Matrix to `results/baseline_metrics.json`.
 
 ### File 2: `src/2_train_and_eval_peft.py`
-* **PEFT / QLoRA Fine-Tuning:**
-  * Loads `Qwen/Qwen2.5-7B-Instruct` in 4-bit NF4 (`BitsAndBytesConfig`).
+* **8GB-Safe QLoRA Fine-Tuning:**
+  * Loads `Qwen/Qwen2.5-7B-Instruct` in 4-bit NF4 (`bnb_4bit_compute_dtype=torch.bfloat16`).
   * Applies LoRA (`peft`: `r=16`, `lora_alpha=32`, `target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]`, `lora_dropout=0.05`).
-  * Uses `trl.SFTTrainer` with prompt-completion loss masking (computing Cross-Entropy loss strictly on the target label tokens).
-  * Trains on `data/train.jsonl`, evaluates on `data/val.jsonl`, saves best LoRA adapter to `models/specdistill-qwen7b-lora`.
+  * Uses `trl.SFTTrainer` / `SFTConfig` tuned for 8GB VRAM: `per_device_train_batch_size=2`, `gradient_accumulation_steps=8` (effective batch size 16), `max_seq_length=512`, `bf16=True`, `gradient_checkpointing=True`, `optim="paged_adamw_8bit"`, `learning_rate=2e-4`, `num_train_epochs=3`, with prompt-completion loss masking (computing Cross-Entropy loss strictly on target label tokens).
+  * Trains on `data/train.jsonl`, evaluates on `data/val.jsonl`, and saves the best LoRA adapter to `models/specdistill-qwen7b-lora`.
 * **OOD Evaluation & Comparison:**
   * Evaluates the fine-tuned LoRA adapter on `data/test_ood.jsonl` (or `data/test_ood_dryrun.jsonl` via `--test_file` flag).
-  * Outputs a full comparison report (`results/peft_vs_baseline.json`) showing Zero-Shot vs. Few-Shot vs. SpecDistill-QLoRA across Accuracy, Macro-F1, Per-Class F1, and breakdown by `trap_type` (verifying >85% OOD accuracy).
+  * Outputs a full comparison report (`results/peft_vs_baseline.json`) comparing Zero-Shot vs. Few-Shot vs. SpecDistill-QLoRA across Accuracy, Macro-F1, Per-Class F1, Format Compliance, and breakdown by `trap_type` (verifying >85% OOD accuracy).
