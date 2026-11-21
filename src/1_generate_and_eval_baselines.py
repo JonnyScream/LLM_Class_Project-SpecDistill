@@ -39,19 +39,19 @@ LABEL_DEFINITIONS = {
     "IRRELEVANT": (
         "The listing is NOT a valid product for sale matching the requested item: either (a) an accessory, case, bag, charger, "
         "battery, or spare part ONLY rather than the main product, (b) a completely different product category sharing surface keywords, "
-        "or (c) a 'Looking to Buy / ISO / Wanted' post."
+        "or (c) a wanted post where the author is seeking to buy the item rather than selling one."
     ),
 }
 
 LABEL_TEACHER_GUIDES = {
     "EXACT_MATCH": (
-        "BLUEPRINT: Copy the exact product type and keep every numerical spec (weight, battery, dimensions) strictly inside "
-        "the buyer's limits. Use mixed units (e.g., cm vs inches) or valid negation phrasing ('not ground floor, 4th floor with elevator', 'no repairs needed')."
+        "BLUEPRINT: Write a natural second-hand sale post for the exact requested item where EVERY number (price, weight, "
+        "dimensions, battery, specs) strictly obeys the buyer's limits. Vary your wording naturally and do NOT repeat boilerplate phrases."
     ),
     "PARTIAL_OR_NEGOTIABLE": (
         "BLUEPRINT: Keep EVERY physical/technical spec (weight, dimensions, capacity, battery, condition, pickup) 100% IDENTICAL "
         "or strictly within buyer limits so NOTHING violates! ONLY make the price 10-15% higher than budget with 'OBO'/'negotiable', "
-        "OR omit one minor secondary detail (like battery cycles or exact weight) while staying within budget."
+        "OR omit one minor secondary detail while staying within budget."
     ),
     "CONSTRAINT_VIOLATION": (
         "BLUEPRINT: Keep the same product category and overlapping keywords, but introduce ONE clear hard dealbreaker: "
@@ -59,10 +59,8 @@ LABEL_TEACHER_GUIDES = {
         "or a forbidden material/stairs dealbreaker."
     ),
     "IRRELEVANT": (
-        "BLUEPRINT: Do NOT list the requested main item for sale! Either: "
-        "(1) start c2c_listing with 'ISO:' or 'Looking to buy' as a wanted post, "
-        "(2) sell ONLY a small accessory/part (bag, case, charger, mount, cover, spare battery) in the first 5 words without selling the main unit, "
-        "or (3) sell a completely unrelated product category that shares a keyword."
+        "BLUEPRINT: Follow ONLY the assigned Required Scenario below. Do NOT sell the requested main product, and do NOT use "
+        "wanted/seeking phrasing unless the Required Scenario specifically asks for a buyer wanted post."
     ),
 }
 
@@ -114,9 +112,10 @@ PERSONAS = [
     "casual private seller writing a natural, slightly unstructured second-hand listing",
 ]
 
+# De-templated abstract trap descriptions (zero quoted boilerplate n-grams)
 LABEL_TRAPS = {
     "EXACT_MATCH": [
-        "hard positive with negation phrasing that genuinely satisfies the buyer's OR/logistics rule (e.g., 'not ground floor, 4th floor with wide elevator' or 'no repairs needed')",
+        "hard positive using negation phrasing that actually satisfies the buyer's alternative logistics or condition rule (e.g., upper floor with elevator access, or explicitly stating everything works cleanly without defects)",
         "hard positive with mixed measurement units (mm vs cm/m, or cm vs inches) where the listing's converted dimension is strictly SMALLER than the buyer's maximum limit",
         "implicit model-number match where the listing states only a real product model/trim from this exact category that satisfies the buyer's technical requirement",
     ],
@@ -132,8 +131,8 @@ LABEL_TRAPS = {
     ],
     "IRRELEVANT": [
         "accessory, carrying bag/case, charger, spare battery, mount, or replacement part ONLY rather than the actual main product requested by the buyer",
-        "completely different product type that shares a few surface keywords (e.g., monitor, stand, cover, or unrelated gear) instead of the requested product",
-        "seller's post is actually another 'ISO / Looking to Buy / Wanted' post seeking the item rather than selling one",
+        "completely different product type for sale that shares a few surface keywords (e.g., monitor, stand, cover, or unrelated gear) instead of the requested product",
+        "wanted post where the author is seeking to buy the item rather than offering one for sale",
     ],
 }
 
@@ -224,7 +223,7 @@ def is_consistent_sample(parsed: dict, category: str, target_label: str, trap_ty
     if cat_keywords and not any(kw in buyer_lower for kw in cat_keywords):
         return False
 
-    # 4. Programmatic label-specific consistency checks
+    # 4. Programmatic label-specific consistency & anti-boilerplate checks
     violation_cues = (
         "exceeds the buyer",
         "exceeds buyer",
@@ -253,11 +252,14 @@ def is_consistent_sample(parsed: dict, category: str, target_label: str, trap_ty
     elif target_label == "IRRELEVANT":
         if any(cue in exp_lower for cue in ("satisfies all", "meets all the buyer", "exact match")):
             return False
-        if "ISO / Looking to Buy" in trap_type:
-            if not any(cue in listing_lower for cue in ISO_KEYWORDS):
-                return False
-        elif "accessory" in trap_type:
-            # Ensure an accessory keyword appears early and listing doesn't sell the full main item
+        is_wanted_trap = "wanted post" in trap_type
+        has_iso_cue = any(cue in listing_lower for cue in ISO_KEYWORDS)
+        if is_wanted_trap and not has_iso_cue:
+            return False
+        # Prevent Teacher from stamping 'ISO:' onto accessory or wrong-category sale ads
+        if not is_wanted_trap and listing_lower.startswith(("iso:", "iso ", "wtb:", "wanted:")):
+            return False
+        if "accessory" in trap_type:
             first_60 = listing_lower[:60]
             if not any(acc in listing_lower for acc in ACCESSORY_KEYWORDS):
                 return False
@@ -291,7 +293,7 @@ def load_local_model(model_id: str):
     return model, tokenizer
 
 
-def generate_chat_batch(model, tokenizer, messages_list, max_new_tokens=360, do_sample=True, temperature=0.7):
+def generate_chat_batch(model, tokenizer, messages_list, max_new_tokens=360, do_sample=True, temperature=0.75):
     prompts = [
         tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
         for msgs in messages_list
@@ -454,7 +456,7 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
         "CRITICAL RULES:\n"
         "1. Stay 100% within the assigned Product Category. NEVER mention unrelated categories.\n"
         "2. 'buyer_request' MUST be written from a BUYER looking to purchase an item, with 3-4 specific constraints (max budget, max/min dimensions, specs, condition, pickup logistics). NEVER write a seller ad in 'buyer_request'.\n"
-        "3. 'c2c_listing' MUST be a realistic second-hand seller post matching the Seller Persona and Label Blueprint.\n"
+        "3. 'c2c_listing' MUST be a realistic second-hand seller post matching the Seller Persona and Label Blueprint. Use natural, varied phrasing without repetitive boilerplate.\n"
         "4. Check ALL numbers carefully: for EXACT_MATCH and PARTIAL_OR_NEGOTIABLE, NEVER accidentally change a weight, dimension, or spec to violate the buyer's limit!\n"
         "5. 'explanation' MUST be generated FIRST in the JSON and logically verify every constraint against the Target Label.\n"
         "6. Output ONLY valid JSON with plain string values:\n"
