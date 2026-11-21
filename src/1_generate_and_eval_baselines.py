@@ -6,7 +6,8 @@ import random
 import time
 import pandas as pd
 import torch
-from pydantic import BaseModel, field_validator
+import re
+from pydantic import BaseModel, field_validator, model_validator
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
@@ -63,7 +64,25 @@ FEW_SHOT_EXAMPLES = (
 class MarketPair(BaseModel):
     buyer_request: str
     c2c_listing: str
-    explanation: str
+    explanation: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_keys(cls, data):
+        if not isinstance(data, dict):
+            return data
+        # Map common key variations Llama-3.1-8B might output
+        if "buyer" in data and "buyer_request" not in data:
+            data["buyer_request"] = data["buyer"]
+        if "listing" in data and "c2c_listing" not in data:
+            data["c2c_listing"] = data["listing"]
+        if "reasoning" in data and "explanation" not in data:
+            data["explanation"] = data["reasoning"]
+        # Reject nested dicts cleanly instead of crashing unexpectedly
+        for k in ("buyer_request", "c2c_listing", "explanation"):
+            if k in data and isinstance(data[k], dict):
+                raise ValueError(f"Nested dict not allowed for {k}")
+        return data
 
     @field_validator("buyer_request", "c2c_listing")
     @classmethod
@@ -124,11 +143,11 @@ def generate_chat_batch(model, tokenizer, messages_list, max_new_tokens=320, do_
 
 def extract_valid_json(raw_text: str):
     start = raw_text.find("{")
-    end = raw_text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
+    if start == -1:
         return None
     try:
-        obj = json.loads(raw_text[start : end + 1])
+        decoder = json.JSONDecoder()
+        obj, _ = decoder.raw_decode(raw_text[start:])
         validated = MarketPair(**obj)
         return validated.model_dump()
     except Exception:
@@ -145,8 +164,11 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
         "Generate realistic, non-trivial pairs of (buyer_request, c2c_listing) matching the exact target label and trap type. "
         "The buyer_request must contain 3-4 specific constraints (budget, dimensions/specs, condition, pickup logistics). "
         "Never mention label names inside the listing or request. "
-        "Output ONLY a valid JSON object with keys: buyer_request, c2c_listing, explanation."
+        "All JSON values MUST be plain strings (no nested objects or lists).\n"
+        "Output ONLY valid JSON in this exact format:\n"
+        '{"buyer_request": "...", "c2c_listing": "...", "explanation": "..."}'
     )
+
 
     def generate_split(categories, target_count, out_path):
         existing = []
