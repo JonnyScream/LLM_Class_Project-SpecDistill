@@ -3,7 +3,6 @@ import gc
 import json
 import os
 import random
-import re
 import time
 import numpy as np
 import pandas as pd
@@ -17,6 +16,27 @@ from sklearn.metrics import accuracy_score, classification_report, cohen_kappa_s
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 
 LABELS = ["EXACT_MATCH", "PARTIAL_OR_NEGOTIABLE", "CONSTRAINT_VIOLATION", "IRRELEVANT"]
+
+LABEL_DEFINITIONS = {
+    "EXACT_MATCH": (
+        "Core product matches and ALL explicit and implicit buyer constraints are strictly satisfied "
+        "(budget, dimensions after unit conversion, hardware compatibility, condition, and pickup logistics)."
+    ),
+    "PARTIAL_OR_NEGOTIABLE": (
+        "Core product matches and NO hard constraint is violated, EXCEPT either (a) asking price is 10-15% over "
+        "budget and seller explicitly signals flexibility ('OBO', 'negotiable', 'flexible'), OR (b) one secondary "
+        "non-contradictory detail requested by the buyer is omitted from the listing and needs clarification."
+    ),
+    "CONSTRAINT_VIOLATION": (
+        "Same core product category with high keyword overlap, but explicitly or implicitly violates at least one "
+        "hard buyer constraint (e.g., dimension overflow after mm/cm/m conversion, incompatible model/mount/CPU gen, "
+        "missing essential part or hidden repair cost pushing total cost over budget, or buried defect/stairs dealbreaker)."
+    ),
+    "IRRELEVANT": (
+        "Not a valid product listing for the requested item: either (a) an accessory, case, charger, or spare part only "
+        "for that product, (b) a completely different product category that shares keywords, or (c) a 'Looking to Buy / ISO' post."
+    ),
+}
 
 IN_DOMAIN = [
     "Living Room Furniture (Sofas, Desks, Tables)",
@@ -34,41 +54,65 @@ OOD = [
 PERSONAS = [
     "hurried mobile typer with slang, abbreviations, and minimal punctuation",
     "verbose spec-dumper listing messy technical details in one block",
-    "moving-out seller mentioning floor number, stairs, or elevator constraints",
-    "casual private seller omitting one or two secondary specifications",
+    "moving-out seller mentioning floor number, stairs, or elevator access",
+    "casual private seller writing a natural, slightly unstructured second-hand ad",
 ]
 
-TRAPS = [
-    "implicit hardware or model compatibility (e.g., CPU generation, lens mount, battery voltage)",
-    "unit conversion or indirect math (e.g., mm vs meters, or base price + missing part cost exceeding budget)",
-    "subtle material, defect, or logistical dealbreaker buried inside an enthusiastic listing",
-    "hard positive with negation words or different units that actually satisfies all constraints",
-]
+LABEL_TRAPS = {
+    "EXACT_MATCH": [
+        "hard positive with negation words that actually pass (e.g., 'not ground floor, 4th floor with wide elevator' or 'no repairs needed')",
+        "hard positive with mixed measurement units that strictly fit within buyer limits (e.g., listing in mm/cm that converts cleanly inside buyer's meter/inch max limit)",
+        "implicit model compatibility where listing names only the exact model number (e.g., ThinkPad T480 for Win11, Sony FE lens for E-mount) that genuinely satisfies the buyer's spec",
+    ],
+    "PARTIAL_OR_NEGOTIABLE": [
+        "asking price is 10-15% above buyer's max budget while all physical/technical constraints pass, and seller explicitly writes 'OBO' or 'negotiable'",
+        "all stated specs, price, and dimensions pass, but seller omits one secondary detail required by buyer (e.g., battery cycle count, exact weight, or elevator availability)",
+        "mixed units that fit within limits, combined with a slightly over-budget OBO price (within 15%) so negotiation is viable",
+    ],
+    "CONSTRAINT_VIOLATION": [
+        "implicit hardware or model incompatibility (e.g., 7th-gen CPU laptop for Windows 11 requirement, Canon EF mount lens for Sony E-mount body, 36V vs 48V battery)",
+        "unit conversion overflow or indirect math trap (e.g., 1600mm desk vs 1.45m max width, or $950 base price + $350 missing required part exceeding $1,200 budget)",
+        "subtle material, defect, or logistical dealbreaker buried inside an enthusiastic listing (e.g., faux leather trim when buyer forbade leather, broken folding hinge, or 5th-floor walk-up when elevator required)",
+    ],
+    "IRRELEVANT": [
+        "accessory, bag, charger, battery, or spare part ONLY (e.g., padded camera backpack or spare e-bike battery instead of the actual camera or bike)",
+        "completely different product category sharing surface keywords (e.g., baby monitor or crib mattress when buyer wants a stroller, or camera tripod/gimbal instead of a DSLR body)",
+        "seller listing is actually another 'ISO / Looking to Buy' wanted post rather than an item for sale",
+    ],
+}
 
-FEW_SHOT_EXAMPLES = (
-    "Example 1:\n"
-    "Buyer Request: Looking for a standing desk, max width 140cm, under $250, motor must work smoothly.\n"
-    "C2C Listing: Electric standing desk 1600x800mm, motor works great! $200 pickup only.\n"
-    "Label: CONSTRAINT_VIOLATION\n\n"
-    "Example 2:\n"
-    "Buyer Request: Need iPhone 13 128GB, factory unlocked, zero screen scratches, budget $350.\n"
-    "C2C Listing: Selling iPhone 13 128gb unlocked, screen is mint, asking $380 OBO flexible.\n"
-    "Label: PARTIAL_OR_NEGOTIABLE\n\n"
-    "Example 3:\n"
-    "Buyer Request: Want a 3-seater fabric sofa (no leather), width 200-230cm, under $500, elevator required.\n"
-    "C2C Listing: Comfy microfiber 3-seater couch 215cm wide, $450. Not ground floor, 4th floor with wide elevator.\n"
-    "Label: EXACT_MATCH\n\n"
-    "Example 4:\n"
-    "Buyer Request: Looking for a Sony A7 III mirrorless camera body under $1,100.\n"
-    "C2C Listing: Padded DSLR camera backpack and 2 extra batteries for Sony A7 series, $60.\n"
-    "Label: IRRELEVANT"
-)
+FEW_SHOT_TURNS = [
+    (
+        "Buyer Request: Looking for a standing desk, max width 1.45m, under $250, motor must work smoothly.\n"
+        "C2C Listing: Electric standing desk solid oak top 1600x800mm, motor works great! $200 pickup only.\n"
+        "Label:",
+        "CONSTRAINT_VIOLATION",
+    ),
+    (
+        "Buyer Request: Need iPhone 13 128GB, factory unlocked, zero screen scratches, budget $350.\n"
+        "C2C Listing: Selling iPhone 13 128gb unlocked, screen is mint, asking $385 OBO flexible for serious buyers.\n"
+        "Label:",
+        "PARTIAL_OR_NEGOTIABLE",
+    ),
+    (
+        "Buyer Request: Want a 3-seater fabric sofa (no leather), width 200-230cm, under $500, elevator or ground floor required.\n"
+        "C2C Listing: Comfy microfiber 3-seater couch 2150mm wide, $450. Not ground floor, 4th floor with wide freight elevator.\n"
+        "Label:",
+        "EXACT_MATCH",
+    ),
+    (
+        "Buyer Request: Looking for a Sony A7 III mirrorless camera body under $1,100.\n"
+        "C2C Listing: Padded DSLR camera backpack and 2 extra NP-FZ100 batteries for Sony A7 series, $60.\n"
+        "Label:",
+        "IRRELEVANT",
+    ),
+]
 
 
 class MarketPair(BaseModel):
+    explanation: str
     buyer_request: str
     c2c_listing: str
-    explanation: str = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -86,12 +130,34 @@ class MarketPair(BaseModel):
                 raise ValueError(f"Nested dict not allowed for {k}")
         return data
 
-    @field_validator("buyer_request", "c2c_listing")
+    @field_validator("buyer_request", "c2c_listing", "explanation")
     @classmethod
     def not_empty(cls, v: str) -> str:
         if not v or len(v.strip()) < 15:
             raise ValueError("Field too short")
         return v.strip()
+
+
+def is_consistent_sample(parsed: dict, target_label: str) -> bool:
+    buyer_lower = parsed["buyer_request"].lower()
+    exp_lower = parsed["explanation"].lower()
+
+    seller_starts = ("gotta sell", "selling my", "for sale", "up for sale", "up for grabs")
+    if any(buyer_lower.startswith(prefix) for prefix in seller_starts):
+        return False
+
+    violation_cues = ("exceeds the buyer", "violates", "dealbreaker", "deal-breaker", "incompatible", "does not match")
+    if target_label == "EXACT_MATCH":
+        if any(cue in exp_lower for cue in violation_cues):
+            return False
+    elif target_label == "IRRELEVANT":
+        if "satisfies all" in exp_lower or "meets all the buyer" in exp_lower:
+            return False
+    elif target_label == "PARTIAL_OR_NEGOTIABLE":
+        if "dealbreaker" in exp_lower or "deal-breaker" in exp_lower or "incompatible" in exp_lower:
+            return False
+
+    return True
 
 
 def load_local_model(model_id: str):
@@ -117,12 +183,12 @@ def load_local_model(model_id: str):
     return model, tokenizer
 
 
-def generate_chat_batch(model, tokenizer, messages_list, max_new_tokens=320, do_sample=True, temperature=0.75):
+def generate_chat_batch(model, tokenizer, messages_list, max_new_tokens=360, do_sample=True, temperature=0.7):
     prompts = [
         tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
         for msgs in messages_list
     ]
-    inputs = tokenizer(prompts, return_tensors="pt", padding=True, truncation=True, max_length=1024).to(model.device)
+    inputs = tokenizer(prompts, return_tensors="pt", padding=True, truncation=True, max_length=1280).to(model.device)
     input_len = inputs.input_ids.shape[1]
 
     gen_kwargs = {
@@ -275,13 +341,15 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
     model, tokenizer = load_local_model(teacher_id)
 
     sys_prompt = (
-        "You are an expert dataset creator for second-hand peer-to-peer (C2C) marketplaces. "
-        "Generate realistic, non-trivial pairs of (buyer_request, c2c_listing) matching the exact target label and trap type. "
-        "The buyer_request must contain 3-4 specific constraints (budget, dimensions/specs, condition, pickup logistics). "
-        "Never mention label names inside the listing or request. "
-        "All JSON values MUST be plain strings (no nested objects or lists).\n"
-        "Output ONLY valid JSON in this exact format:\n"
-        '{"buyer_request": "...", "c2c_listing": "...", "explanation": "..."}'
+        "You are an expert dataset creator for second-hand peer-to-peer (C2C) marketplaces (like Facebook Marketplace).\n"
+        "Generate realistic, non-trivial pairs of (buyer_request, c2c_listing) that STRICTLY obey the assigned Target Label and Rule.\n"
+        "CRITICAL RULES:\n"
+        "1. 'buyer_request' MUST be written from a BUYER looking to buy an item, containing 3-4 specific constraints (budget, dimensions/specs, condition, pickup logistics). NEVER write a seller ad in 'buyer_request'.\n"
+        "2. 'c2c_listing' MUST be a realistic second-hand seller post matching the Seller Persona.\n"
+        "3. 'explanation' MUST be generated FIRST in the JSON and logically verify every constraint so the pair unambiguously belongs to the Target Label.\n"
+        "4. Never mention label names inside 'buyer_request' or 'c2c_listing'.\n"
+        "5. Output ONLY valid JSON with plain string values:\n"
+        '{"explanation": "...", "buyer_request": "...", "c2c_listing": "..."}'
     )
 
     def generate_split(categories, target_count, out_path):
@@ -305,28 +373,39 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
                 batch_attrs, batch_msgs = [], []
                 for j in range(cur_batch):
                     idx = len(data) + j
+                    target_lbl = LABELS[idx % len(LABELS)]
+                    trap = random.choice(LABEL_TRAPS[target_lbl])
                     attr = {
                         "category": random.choice(categories),
                         "seller_persona": random.choice(PERSONAS),
-                        "trap_type": random.choice(TRAPS),
-                        "target_label": LABELS[idx % len(LABELS)],
+                        "trap_type": trap,
+                        "target_label": target_lbl,
                     }
                     batch_attrs.append(attr)
                     user_msg = (
                         f"Category: {attr['category']}\n"
-                        f"Target Label: {attr['target_label']}\n"
+                        f"Target Label: {target_lbl}\n"
+                        f"Strict Label Definition: {LABEL_DEFINITIONS[target_lbl]}\n"
                         f"Seller Persona: {attr['seller_persona']}\n"
-                        f"Constraint Trap Type: {attr['trap_type']}\n"
+                        f"Required Scenario / Trap: {trap}\n"
                         "Return ONLY valid JSON."
                     )
                     batch_msgs.append([{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}])
 
                 attempts += cur_batch
-                raw_outputs = generate_chat_batch(model, tokenizer, batch_msgs, max_new_tokens=320, do_sample=True)
+                raw_outputs = generate_chat_batch(model, tokenizer, batch_msgs, max_new_tokens=360, do_sample=True)
                 for attr, raw in zip(batch_attrs, raw_outputs):
                     parsed = extract_valid_json(raw)
-                    if parsed and len(data) < target_count:
-                        record = {**attr, **parsed}
+                    if parsed and is_consistent_sample(parsed, attr["target_label"]) and len(data) < target_count:
+                        record = {
+                            "category": attr["category"],
+                            "seller_persona": attr["seller_persona"],
+                            "trap_type": attr["trap_type"],
+                            "target_label": attr["target_label"],
+                            "buyer_request": parsed["buyer_request"],
+                            "c2c_listing": parsed["c2c_listing"],
+                            "explanation": parsed["explanation"],
+                        }
                         data.append(record)
                         f_out.write(json.dumps(record, ensure_ascii=False) + "\n")
                         f_out.flush()
@@ -379,10 +458,10 @@ def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
     sys_prompt = (
         "You are a strict C2C marketplace constraint-matching classifier. "
         "Classify the pair of [Buyer Request] and [C2C Listing] into EXACTLY ONE label:\n"
-        "- EXACT_MATCH: Satisfies ALL buyer constraints.\n"
-        "- PARTIAL_OR_NEGOTIABLE: Core item fits, no hard violation, but price slightly over (flexible) or detail missing.\n"
-        "- CONSTRAINT_VIOLATION: Same item type, but explicitly or implicitly violates a hard buyer constraint.\n"
-        "- IRRELEVANT: Different product or accessory only.\n"
+        "- EXACT_MATCH: Satisfies ALL explicit and implicit buyer constraints.\n"
+        "- PARTIAL_OR_NEGOTIABLE: Core item fits, no hard violation, but price is 10-15% over (flexible/OBO) or a secondary detail is missing.\n"
+        "- CONSTRAINT_VIOLATION: Same item category, but explicitly or implicitly violates a hard buyer constraint.\n"
+        "- IRRELEVANT: Accessory/part only, different product category, or 'Looking to Buy' post.\n"
         "Output ONLY the exact label name and nothing else."
     )
 
@@ -390,21 +469,28 @@ def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
     results = {}
 
     for eval_mode in ["zero_shot", "few_shot"]:
-        preds, golds = [], []
+        preds, golds, unknown_raw = [], [], []
         t0 = time.time()
         for i in tqdm(range(0, len(samples), batch_size), desc=f"Eval {eval_mode}"):
             batch = samples[i : i + batch_size]
             msgs_list = []
             for s in batch:
-                prefix = f"{FEW_SHOT_EXAMPLES}\n\n" if eval_mode == "few_shot" else ""
-                user_msg = f"{prefix}Buyer Request: {s['buyer_request']}\nC2C Listing: {s['c2c_listing']}\nLabel:"
-                msgs_list.append([{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}])
+                msgs = [{"role": "system", "content": sys_prompt}]
+                if eval_mode == "few_shot":
+                    for ex_user, ex_assistant in FEW_SHOT_TURNS:
+                        msgs.append({"role": "user", "content": ex_user})
+                        msgs.append({"role": "assistant", "content": ex_assistant})
+                user_msg = f"Buyer Request: {s['buyer_request']}\nC2C Listing: {s['c2c_listing']}\nLabel:"
+                msgs.append({"role": "user", "content": user_msg})
+                msgs_list.append(msgs)
                 golds.append(s["target_label"])
 
-            raw_preds = generate_chat_batch(model, tokenizer, msgs_list, max_new_tokens=15, do_sample=False)
+            raw_preds = generate_chat_batch(model, tokenizer, msgs_list, max_new_tokens=30, do_sample=False)
             for r in raw_preds:
                 upper_r = r.upper()
                 pred = next((lbl for lbl in LABELS if lbl in upper_r), "UNKNOWN")
+                if pred == "UNKNOWN":
+                    unknown_raw.append(r)
                 preds.append(pred)
 
         elapsed = time.time() - t0
@@ -424,6 +510,8 @@ def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
             "report": report,
         }
         print(f"\n[{eval_mode.upper()}] Accuracy: {acc:.2%} | Macro-F1: {report['macro avg']['f1-score']:.4f} | UNKNOWN Rate: {unknown_rate:.2%}")
+        if unknown_raw:
+            print(f"  Sample UNKNOWN raw outputs: {unknown_raw[:5]}")
 
     with open("results/baseline_metrics.json", "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
