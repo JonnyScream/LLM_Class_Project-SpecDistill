@@ -1,14 +1,13 @@
-bespokelabs-curator
-pydantic
-openai
+torch
 transformers
+datasets
 peft
 trl
 bitsandbytes
 accelerate
+pydantic
 scikit-learn
 pandas
 numpy
 tqdm
-python-dotenv
 sentencepiece
