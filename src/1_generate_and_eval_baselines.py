@@ -586,9 +586,7 @@ def export_generation_notebook(notebook_path: str, mode: str, teacher_model: str
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
 
-    constants_block = "
-
-".join([
+    constants_block = "".join([
         f"LABELS = {json.dumps(LABELS, indent=4)}",
         f"LABEL_DEFINITIONS = {json.dumps(LABEL_DEFINITIONS, indent=4)}",
         f"LABEL_TEACHER_GUIDES = {json.dumps(LABEL_TEACHER_GUIDES, indent=4)}",
@@ -603,10 +601,7 @@ def export_generation_notebook(notebook_path: str, mode: str, teacher_model: str
         f"PRICE_CUE_DIRECTIVES = {json.dumps(PRICE_CUE_DIRECTIVES, indent=4)}",
     ])
 
-    helper_sources = "
-
-
-".join([
+    helper_sources = "".join([
         inspect.getsource(MarketPair),
         inspect.getsource(is_consistent_sample),
         inspect.getsource(load_local_model),
@@ -689,8 +684,7 @@ def export_generation_notebook(notebook_path: str, mode: str, teacher_model: str
         "execution_count": None,
         "metadata": {},
         "outputs": [],
-        "source": [line + "
-" for line in pipeline_code.splitlines()],
+        "source": [line + "" for line in pipeline_code.splitlines()],
     }
 
     export_cell = {
