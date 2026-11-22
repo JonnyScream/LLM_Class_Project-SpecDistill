@@ -1,5 +1,6 @@
 import argparse
 import gc
+import inspect
 import json
 import os
 import random
@@ -263,7 +264,7 @@ def is_consistent_sample(parsed: dict, category: str, target_label: str, trap_ty
             first_60 = listing_lower[:60]
             if not any(acc in listing_lower for acc in ACCESSORY_KEYWORDS):
                 return False
-            if re.match(r"^(for sale:?\s*)?(20\d\d\s+)?(used\s+|gently used\s+)?(canon|sony|nikon|specialized|haibike|graco|uppababy|britax)", first_60):
+            if re.match(r"^(for sale:?\s*)?(20\d\d\s+)?(used\s+|gently used\s+)?(canon|sony|nikon|specialized|haibike|graco|uppababy|britax)\b", first_60):
                 if not any(acc in first_60 for acc in ACCESSORY_KEYWORDS):
                     return False
 
@@ -579,6 +580,171 @@ def run_generation(mode: str, teacher_id: str, batch_size: int):
         json.dump(leak_report, f, indent=2)
 
 
+def export_generation_notebook(notebook_path: str, mode: str, teacher_model: str, batch_size: int):
+    """Exports a self-contained Jupyter Notebook (.ipynb) to run Teacher dataset generation on a remote/cloud GPU server."""
+    out_dir = os.path.dirname(notebook_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+
+    constants_block = "
+
+".join([
+        f"LABELS = {json.dumps(LABELS, indent=4)}",
+        f"LABEL_DEFINITIONS = {json.dumps(LABEL_DEFINITIONS, indent=4)}",
+        f"LABEL_TEACHER_GUIDES = {json.dumps(LABEL_TEACHER_GUIDES, indent=4)}",
+        f"IN_DOMAIN = {json.dumps(IN_DOMAIN, indent=4)}",
+        f"OOD = {json.dumps(OOD, indent=4)}",
+        f"CATEGORY_KEYWORDS = {json.dumps(CATEGORY_KEYWORDS, indent=4)}",
+        f"FORBIDDEN_CROSS_TOKENS = {json.dumps(FORBIDDEN_CROSS_TOKENS, indent=4)}",
+        f"ACCESSORY_KEYWORDS = {repr(ACCESSORY_KEYWORDS)}",
+        f"ISO_KEYWORDS = {repr(ISO_KEYWORDS)}",
+        f"PERSONAS = {json.dumps(PERSONAS, indent=4)}",
+        f"LABEL_TRAPS = {json.dumps(LABEL_TRAPS, indent=4)}",
+        f"PRICE_CUE_DIRECTIVES = {json.dumps(PRICE_CUE_DIRECTIVES, indent=4)}",
+    ])
+
+    helper_sources = "
+
+
+".join([
+        inspect.getsource(MarketPair),
+        inspect.getsource(is_consistent_sample),
+        inspect.getsource(load_local_model),
+        inspect.getsource(generate_chat_batch),
+        inspect.getsource(extract_valid_json),
+        inspect.getsource(print_eda_stats),
+        inspect.getsource(run_tfidf_leak_check),
+        inspect.getsource(run_generation),
+    ])
+
+    md_cell = {
+        "cell_type": "markdown",
+        "metadata": {},
+        "source": [
+            "# SpecDistill — Remote GPU Synthetic Dataset Generator\n",
+            "\n",
+            "This self-contained notebook runs the **Teacher LLM (`Llama-3.1-8B-Instruct`)** dataset generation pipeline on a cloud/server GPU (Colab, Kaggle, RunPod, Lambda, or university cluster) so you don't exhaust your laptop GPU.\n",
+            "\n",
+            "### Outputs Generated\n",
+            "- `data/train.jsonl` (2,000 In-Domain pairs — 500 per class)\n",
+            "- `data/val.jsonl` (300 In-Domain pairs — 75 per class)\n",
+            "- `data/test_ood.jsonl` (400 Out-of-Distribution pairs — 100 per class)\n",
+            "- `data/human_eval_subset.csv` (60-sample human verification sheet for Cohen's Kappa)\n",
+            "- `results/data_quality_report.json` (5-fold TF-IDF anti-shortcut gate report)\n",
+            "\n",
+            "> **Note:** Generation saves incrementally after every single sample. If a session disconnects, re-run Cell 3 and it will automatically resume from the last saved line."
+        ],
+    }
+
+    setup_cell = {
+        "cell_type": "code",
+        "execution_count": None,
+        "metadata": {},
+        "outputs": [],
+        "source": [
+            "# Step 1: Install dependencies & authenticate with Hugging Face (required for gated Llama-3.1 weights)\n",
+            "!pip install -q -U transformers accelerate bitsandbytes pydantic scikit-learn pandas numpy tqdm sentencepiece huggingface_hub\n",
+            "\n",
+            "import os\n",
+            "from huggingface_hub import login\n",
+            "\n",
+            "# Option A: Set HF_TOKEN in environment/Colab Secrets, or Option B: paste interactively when prompted\n",
+            "hf_token = os.environ.get('HF_TOKEN')\n",
+            "if hf_token:\n",
+            "    login(token=hf_token)\n",
+            "else:\n",
+            "    login()\n"
+        ],
+    }
+
+    pipeline_code = (
+        "# Step 2: Run SpecDistill Teacher Dataset Generation & Quality Gate\n"
+        "import gc\n"
+        "import json\n"
+        "import os\n"
+        "import random\n"
+        "import re\n"
+        "from collections import Counter\n"
+        "import numpy as np\n"
+        "import pandas as pd\n"
+        "import torch\n"
+        "from pydantic import BaseModel, field_validator, model_validator\n"
+        "from tqdm.auto import tqdm\n"
+        "from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig\n"
+        "from sklearn.feature_extraction.text import TfidfVectorizer\n"
+        "from sklearn.linear_model import LogisticRegression\n"
+        "from sklearn.model_selection import StratifiedKFold, cross_val_score\n\n"
+        f"{constants_block}\n\n"
+        f"{helper_sources}\n\n"
+        "# Server GPU Configuration (adjust BATCH_SIZE to 8 or 16 on GPUs with >= 16GB VRAM)\n"
+        f"MODE = {repr(mode)}\n"
+        f"TEACHER_MODEL = {repr(teacher_model)}\n"
+        f"BATCH_SIZE = {int(batch_size)}\n\n"
+        "print(f'Starting {MODE} generation with {TEACHER_MODEL} (batch_size={BATCH_SIZE})...')\n"
+        "run_generation(MODE, TEACHER_MODEL, BATCH_SIZE)\n"
+    )
+
+    pipeline_cell = {
+        "cell_type": "code",
+        "execution_count": None,
+        "metadata": {},
+        "outputs": [],
+        "source": [line + "
+" for line in pipeline_code.splitlines()],
+    }
+
+    export_cell = {
+        "cell_type": "code",
+        "execution_count": None,
+        "metadata": {},
+        "outputs": [],
+        "source": [
+            "# Step 3: Package generated JSONL/CSV files into a single ZIP archive for download\n",
+            "import shutil\n",
+            "import os\n",
+            "\n",
+            "os.makedirs('export_bundle/data', exist_ok=True)\n",
+            "os.makedirs('export_bundle/results', exist_ok=True)\n",
+            "for fname in os.listdir('data'):\n",
+            "    shutil.copy2(os.path.join('data', fname), os.path.join('export_bundle/data', fname))\n",
+            "if os.path.exists('results/data_quality_report.json'):\n",
+            "    shutil.copy2('results/data_quality_report.json', 'export_bundle/results/data_quality_report.json')\n",
+            "\n",
+            "zip_path = shutil.make_archive('specdistill_generated_dataset', 'zip', 'export_bundle')\n",
+            "print(f'Created archive: {zip_path}')\n",
+            "\n",
+            "try:\n",
+            "    from google.colab import files\n",
+            "    files.download(zip_path)\n",
+            "except ImportError:\n",
+            "    print('Download specdistill_generated_dataset.zip from your Jupyter file browser and extract into your local project root.')\n"
+        ],
+    }
+
+    notebook_obj = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {
+            "kernelspec": {
+                "display_name": "Python 3",
+                "language": "python",
+                "name": "python3",
+            },
+            "language_info": {
+                "name": "python",
+                "version": "3.11",
+            },
+        },
+        "cells": [md_cell, setup_cell, pipeline_cell, export_cell],
+    }
+
+    with open(notebook_path, "w", encoding="utf-8") as f:
+        json.dump(notebook_obj, f, indent=2, ensure_ascii=False)
+
+    print(f"Exported self-contained generation notebook to {notebook_path}")
+    print(f"Configured defaults -> mode='{mode}', teacher_model='{teacher_model}', batch_size={batch_size}")
+
+
 def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
     if not os.path.exists(test_file):
         raise FileNotFoundError(f"Test file {test_file} not found. Run --stage generate first.")
@@ -655,16 +821,23 @@ def run_baseline_eval(model_id: str, test_file: str, batch_size: int):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", choices=["generate", "eval_baseline", "check_quality", "kappa"], required=True)
+    parser.add_argument(
+        "--stage",
+        choices=["generate", "eval_baseline", "check_quality", "kappa", "export_notebook"],
+        required=True,
+    )
     parser.add_argument("--mode", choices=["dry_run", "full"], default="dry_run")
     parser.add_argument("--model_id", default="Qwen/Qwen2.5-7B-Instruct")
     parser.add_argument("--teacher_model", default="meta-llama/Llama-3.1-8B-Instruct")
     parser.add_argument("--batch_size", type=int, default=4)
     parser.add_argument("--kappa_file", default="data/human_eval_subset.csv")
+    parser.add_argument("--notebook_out", default="notebooks/generate_dataset.ipynb")
     args = parser.parse_args()
 
     if args.stage == "generate":
         run_generation(args.mode, args.teacher_model, args.batch_size)
+    elif args.stage == "export_notebook":
+        export_generation_notebook(args.notebook_out, args.mode, args.teacher_model, args.batch_size)
     elif args.stage == "eval_baseline":
         fname = "data/test_ood_dryrun.jsonl" if args.mode == "dry_run" else "data/test_ood.jsonl"
         run_baseline_eval(args.model_id, fname, args.batch_size)
