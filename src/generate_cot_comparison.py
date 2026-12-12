@@ -12,7 +12,7 @@ LABELS = ["EXACT_MATCH", "PARTIAL_OR_NEGOTIABLE", "CONSTRAINT_VIOLATION", "IRREL
 COT_SYSTEM_PROMPT = (
     "You are an expert C2C marketplace search evaluator. Analyze the buyer's request and the seller's listing "
     "across budget, unit conversions, negation, product identity, and logistics.\n"
-    "First, write a concise 2-sentence step-by-step reasoning check starting with 'Rationale:'.\n"
+    "First, write a very concise 1-to-2 sentence reasoning check (strictly under 40 words) starting with 'Rationale:'.\n"
     "Second, on a new line, output 'Label: <LABEL>' where <LABEL> is EXACTLY ONE of:\n"
     "- EXACT_MATCH: Satisfies ALL explicit and implicit buyer constraints.\n"
     "- PARTIAL_OR_NEGOTIABLE: Core item matches and zero hard constraints are violated, EXCEPT price is 10-15% over budget with flexibility ('OBO'/'negotiable') OR one secondary detail is omitted.\n"
@@ -55,7 +55,7 @@ def run_cot_inference(model, tokenizer, items, batch_size=4, desc="CoT Eval"):
 
         enc = tokenizer(prompts, return_tensors="pt", padding=True, truncation=True, max_length=512).to("cuda:0")
         with torch.inference_mode():
-            out = model.generate(**enc, max_new_tokens=96, do_sample=False)
+            out = model.generate(**enc, max_new_tokens=180, do_sample=False)
 
         for j in range(len(batch)):
             gen = tokenizer.decode(out[j][enc["input_ids"].shape[1] :], skip_special_tokens=True)
@@ -65,7 +65,7 @@ def run_cot_inference(model, tokenizer, items, batch_size=4, desc="CoT Eval"):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare Zero-Shot vs QLoRA CoT rationales across all 12 traps.")
+    parser = argparse.ArgumentParser(description="Compare Zero-Shot vs QLoRA CoT rationales across all 12 traps without truncation.")
     parser.add_argument("--wins_file", default="results/qualitative_wins_per_trap.json")
     parser.add_argument("--model_id", default="Qwen/Qwen2.5-7B-Instruct")
     parser.add_argument("--adapter_dir", default="models/specdistill-qwen2.5-7b-qlora/best_adapter")
@@ -119,9 +119,15 @@ def main():
 
     grouped = {}
     cot_clean_wins = 0
+    zs_unknowns = 0
+    qlora_unknowns = 0
     for item, zs, pf in zip(selected_items, zs_outputs, peft_outputs):
         trap = item["trap_type"]
         grouped.setdefault(trap, [])
+        if zs["label"] == "UNKNOWN":
+            zs_unknowns += 1
+        if pf["label"] == "UNKNOWN":
+            qlora_unknowns += 1
         record = {
             "ood_row_index": item.get("ood_row_index"),
             "category": item.get("category"),
@@ -143,12 +149,15 @@ def main():
     summary = {
         "total_evaluated_examples": len(selected_items),
         "cot_strict_wins_zs_wrong_qlora_right": cot_clean_wins,
+        "cot_zero_shot_unknowns": zs_unknowns,
+        "cot_qlora_unknowns": qlora_unknowns,
         "by_trap": grouped,
     }
     with open(args.output_file, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2, ensure_ascii=False)
 
     print(f"\nSaved CoT comparison for {len(selected_items)} examples across all 12 traps to {args.output_file}")
+    print(f"UNKNOWN Counts -> Zero-Shot CoT: {zs_unknowns}/{len(selected_items)} | QLoRA CoT: {qlora_unknowns}/{len(selected_items)}")
     print(f"Strict CoT Wins (Zero-Shot CoT failed -> QLoRA CoT succeeded): {cot_clean_wins}/{len(selected_items)}")
 
 
