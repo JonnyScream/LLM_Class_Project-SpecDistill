@@ -3514,3 +3514,405 @@ print("Saved: SpecDistill_Interim_Presentation_Updated.pptx")
 5. שאלה: "במבחן ה-Counterfactual הגעתם ל-55% Pairwise Flip — למה לא 90%?"
 	• תשובה: "כי בסט האימון הנוכחי (2,000 דוגמאות) כל דוגמה עמדה בפני עצמה, בלי זוגות כמעט-זהים (Contrastive Pairs) שמלמדים את המודל שהבדל של 2 ס"מ הופך את התווית מקצה לקצה. לכן זו אבן הדרך הראשונה שלנו להמשך: הזרקת זוגות Counterfactual ישירות לאימון ה-QLoRA."
 אם תרצה שנתרגל שאלות נוספות, שנחדד ניסוח מסוים ב-Speaker Notes, או שנבדוק את הקוד להוספת השקף, אני כאן!
+
+אני אחזיר אותך שנייה להודעות של שחזור שלבים 1-4 הנ"ל (מתחיל מההודעה שלך "בוא נשחזר את שלב 1 על סמך הנתונים שכבר קיימים אצלנו מ-peft_vs_baseline.json (שמופיעים גם במצגת הישנה) ומבדיקת הדאטה:")
+יש לי כמה שאלות שאני צריך שנבהיר לעצמינו ונראה לאחריהם האם צריך לתקן לעדכן את המצגת אם נבין שטעינו במשהו... להלן השאלות לכל שלב(אם יש קבצים מסויימים שאתה רוצה שהעלה שוב כדי שתוכל לבדוק ולתת תשובה תגיד לי אל תייצר סתם תשובות הזייה):
+שלב1
+1. מה זה 4-Shot ICL?
+2. תן לי דוגמאות לתרון הטיית דחיית-היתר (Over-Rejection Bias): במחלקת PARTIAL_OR_NEGOTIABLE ותסביר לי מה זה?
+3. האם ישל לנו קוד שמריץ הרצת בייסליין לקסיקלי פשוט (TF-IDF + Logistic Regression, ללא הבנת שפה, יחידות מידה או לוגיקה)?
+4. מה זה "ISO:" ואיך שונה מwanted?
+
+שלב2
+1.תסביר לי מה בודקים בכל אחת מהעמודות:
+"דיוק למופע (Instance Acc)	Macro-F1 (Exact vs. Viol)	הצלחה בהיפוך זוג (Pairwise Flip Acc)	עיוורון לשינוי (Blind Invariant Rate)"
+2. תסביר לי שוב את המסקנות הבאות אולי עם דוגמאות 
+"
+א. המסקנה החיובית (מביסה את הטענה של "שינון TF-IDF"):
+• הקריסה המוחלטת של TF-IDF: מודל ה-TF-IDF נתן בדיוק את אותו סיווג לשני צדי הזוג ב-97.5% מהמקרים (39/40), והשיג 0.00% הצלחה בהיפוך זוג (Pairwise Flip). זה מוכיח חד-משמעית שכאשר מנטרלים את הטיית הנושאים של המורה, מודל לקסיקלי עיוור לחלוטין למספרים, יחידות מידה ולוגיקה.
+• שימור יכולת ההסקה תחת SFT: לעומתו, SpecDistill QLoRA מגיע ל-77.50% דיוק למופע (ו-55.0% היפוך זוג מלא), אפילו מעט טוב יותר ממודל הבסיס לפני כוונון (76.25%). כלומר, הכוונון העדין לא הרס את יכולת החשיבה הלוגית של המודל לטובת קיצורי דרך לקסיקליים, ובמקביל הקפיץ את הדיוק הכללי ב-OOD ב-+27% (מ-66% ל-93%).
+ב. המגבלה שהתגלתה (למה "רק" ~55% בהיפוך זוג):
+• למרות העליונות המוחלטת על TF-IDF, הצלחה של 55.0% בהיפוך זוג (Pairwise Flip) (כשב-32.5% מהזוגות המודל נותן את אותה תחזית לשני הצדדים) מראה שבמקרים "כירורגיים" — שבהם ההבדל היחיד הוא מספר גבולי או שלילה דקה ללא הקשר עשיר — המודל עדיין מתקשה להפוך החלטה בעקביות."
+
+שלב3
+1. מה זה "יחידות מעורבות" במלכודות PARTIAL_OR_NEGOTIABLE, תן דוגמה?
+2. מה זה "השמטת מפרט משני", תן דוגמה?
+3. מה זה ISO Posts ומ ההבדל מWanted posts?
+4. מה זה "היפוך שלילה תקין (שלילה שלמעשה עומדת בדרישות (Hard Positive w/ Negation)) והמרות יחידות חיוביות (Hard Positives)" תן דוגמאות?
+5. תסביר למה זה קורה איך מתקנים ותזכור להכניס לשקף עבודה לעתיד במצגת התמתוקנת
+"המקום היחיד שבו נרשמה ירידה קלה: במלכודת של אי-תאימות טכנית מרומזת (Implicit Technical Incompatibility),"
+6.מה שרשמת "
+המסקנה שהובילה לשלב 4
+בנוסף לביקורת על הסובייקטיביות של ה-OBO, שמת לב שבקובץ qualitative_wins_per_trap.json יש לנו רק את ההסבר של המורה (teacher_explanation) שנוצר בזמן ייצור הדאטה, ולא את קו המחשבה של המודלים הנבחנים עצמם."
+לא מדוייק אני טענתי שאת ההסבר ללמה כל מודל בחר לסווג באופן שהוא סיווג קבלנו מהשערה שלך לאחר שהעלתי את התוצאותqualitative_wins_per_trap.json או שהמסקנות שההעלת מגיעים ממה שהteacher רשם בקובץ הזה, בזמן יצור הדאטה?
+
+שלב4
+1.האם ניתנו למודל התווית וביקשו שייצר נימוק או האם לא נתנו תווית וביקשו לייצר הסבר ובסוף תווית?
+2. לא מצליח להבין את הטענה לSelf-Over-Critique. הרי מה שקרה התאמנו בראש ובראשונה למפות בין זוגות ללייבל בלבד עם QLORA ואז אנחנו מנסים להשתמש בQLORA לייצר הסבר ולייבל בהינתן זוגות בלבד ונצפה שאידיאלית גם הלייבל יווצר נכון (כמו שעשה כשרק חזה לייבל) והוא גם ינמק את זה נכון לוגית.
+מה שקרה זה שבגלל שהוא צריך גם לייצר הסבר ולא רק לייבל בהינתן זוג בלבד כקלט (בלי תווית) הוא גם נכשל בתווית וגם היה צריך להתאים לתווית הלא נכונה הסבר הזיה. אני מבין אם היה צריך להסביר תווית לא נכונה שנתונה בפרומפט כדי לייצר הסבר ואז הוא נאלץ להזות אבל אין שום סיבה להזות בהסבר ולהכשל בחיזוי תווית רק כי התבקש לתת גם הסבר ולא רק תווית.
+לתחושתי משהו במנגנון יצירת פלט חדש לא מספיק אפוי במודל לעומת היכולת לתת רק לייבל שגורם לו להזות בהסבר ומשם אין לוברירה להתאים בסוף גם לייבל הזייה שיתיאם את ההסבר בגלל האוטורגרסיביות.
+3. האם אימון עם GT הסבר + תווית יתקן את זה לדעתך?
+
+להלן מענה מפורט, כנה ומדויק לכל אחת מהשאלות שלך לפי השלבים.
+לפני הכל — כדי לא לייצר שום הזיה לגבי הקוד או מספרים מדויקים של המלכודות, אני מציין מראש איפה נדרש שתרפרף/תעלה קובץ (כמו qualitative_wins_per_trap.json או קבצי הפייתון שלך) אם תרצה שאאמת שורת קוד ספציפית, ובכל השאר אני עונה אך ורק על סמך הממצאים המאומתים שכבר נמצאים במצגת שהעלית ().
+
+שלב 1: בייסליינים, הטיות ומושגי יסוד
+
+
+1. מה זה 4-Shot ICL?
+
+ICL זה קיצור של In-Context Learning (למידה מתוך ההקשר ללא אימון משקולות).
+בשיטה זו לא מאמנים את המודל, אלא מכניסים לתוך ה-Prompt (לפני המודעה החדשה שרוצים לסווג) 4 דוגמאות פתורות מראש — דוגמה אחת מייצגת לכל אחת מ-4 המחלקות (EXACT_MATCH, PARTIAL_OR_NEGOTIABLE, CONSTRAINT_VIOLATION, IRRELEVANT), כדי שהמודל יבין את הפורמט ואת חוקי הסיווג מתוך הדוגמאות.
+
+2. מהי הטיית דחיית-היתר (Over-Rejection Bias) במחלקת PARTIAL_OR_NEGOTIABLE, ודוגמאות לפתרון?
+
+• מהי ההטיה: מודל הבסיס (במיוחד ב-4-Shot ICL) מתנהג כמו "שוטר נוקשה" (Defensively Conservative). ברגע שהוא רואה פער כלשהו — אפילו פער לגיטימי שניתן למשא ומתן — הוא נבהל וזורק את המודעה למחלקת CONSTRAINT_VIOLATION במקום PARTIAL_OR_NEGOTIABLE. בנתונים שלנו, מודל ה-4-Shot סיווג 61.8% מכל הדוגמאות כ-CONSTRAINT_VIOLATION, והשיג רק 9% Recall (9 מתוך 100) על PARTIAL_OR_NEGOTIABLE.
+• דוגמה לפתרון (מתוך הדאטה שלנו):
+	• הבעיה: הקונה מבקש עגלת תינוק בתקציב מקסימלי של $150, והמוכר מבקש $165 OBO (Or Best Offer — גמיש במחיר, חריגה של 10%). מודל הבסיס רואה $165 > $150 ופוסל מיד (CONSTRAINT_VIOLATION).
+	• איך SpecDistill QLoRA פתר את זה: האימון לימד את המודל את הגבול המדויק של המחלקה: חריגה של 10%–15% במחיר בתוספת מילת גמישות (OBO, negotiable) או השמטה של מפרט משני אינה פסילה, אלא PARTIAL_OR_NEGOTIABLE — וכך ה-Recall קפץ מ-9% (4-Shot) ו-24% (Zero-Shot) ל-92.0%.
+
+3. האם יש לנו קוד שמריץ בייסליין לקסיקלי פשוט (TF-IDF + Logistic Regression)?
+
+כן, הרצנו אותו ב-EDA (שלב 1) ובמבחן ה-Counterfactual (שלב 2), והתוצאות שלו מופיעות במצגת (90.45% ב-5-fold CV על Train, 87.00% על OOD, ו-41.25% עם 0.00% flip על ה-Counterfactuals).
+(הערה: מכיוון שהסביבה הזמנית התאפסה, קובץ ה-.py עצמו אינו אצלי בזיכרון כרגע — אם תרצה שאוודא את הפרמטרים המדויקים של TfidfVectorizer שהרצת, תוכל להעלות את סקריפט ה-EDA/Counterfactual לכאן).
+
+4. מה זה "ISO:" ואיך זה שונה מ-Wanted?
+
+• ISO = In Search Of ("מחפש/ת לקנות..."). זהו סלנג נפוץ מאוד בקבוצות מכירה (בעיקר ב-Facebook Marketplace ובארה"ב).
+• איך זה שונה מ-Wanted? מבחינת הכוונה העסקית — אין שום הבדל; בשניהם כותב הפוסט הוא קונה שמחפש מוצר ולא מוכר שמציע מוצר למכירה. ההבדל הוא אך ורק לקסיקלי/שפתי: מודלי שפה חלשים מזהים את המילה המפורשת "Wanted:" (מחפש), אך מתבלבלים כשפוסט מתחיל בראשי התיבות "ISO: Canon 5D..." וחושבים שמדובר במודעת מכירה. במצגת שלנו איחדנו את שניהם תחת אותה מלכודת (ISO / Wanted Post).
+
+שלב 2: מבחן הזוגות המינימליים (Counterfactual Probe)
+
+
+1. מה בודקת כל עמודה בטבלה?
+
+במבחן זה יש 40 זוגות (80 מופעים סה"כ). בכל זוג יש צד א' (תקין — EXACT_MATCH) וצד ב' (פסול — CONSTRAINT_VIOLATION), כשמעל 95% מהמילים זהות לחלוטין:
+1. דיוק למופע (Instance Acc): אחוז המודעות הבודדות (מתוך 80) שהמודל סיווג נכון (77.50% ב-QLoRA לעומת 41.25% ב-TF-IDF).
+2. Macro-F1 (Exact vs. Viol): ממוצע ה-F1 על שתי המחלקות הנבדקות במבחן (EXACT_MATCH ו-CONSTRAINT_VIOLATION) כדי לוודא שאין הטיה לצד אחד.
+3. הצלחה בהיפוך זוג (Pairwise Flip Acc): המדד הקשוח ביותר — אחוז הזוגות (מתוך 40) שבהם המודל צדק גם בצד א' וגם בצד ב' בו-זמנית (כלומר הצליח "להפוך" את ההחלטה כשהמספר או השלילה השתנו).
+4. עיוורון לשינוי (Blind Invariant Rate): אחוז הזוגות (מתוך 40) שבהם המודל נתן את אותה תחזית בדיוק לשני צדי הזוג — כלומר היה עיוור לחלוטין לשינוי המספרי/לוגי. (כאן נמוך יותר = טוב יותר).
+
+2. הסבר מחודש של שתי המסקנות המרכזיות (עם דוגמאות):
+
+• מסקנה א' (הניצחון על הטענה של "שינון TF-IDF"):
+	• למה TF-IDF קרס ל-0.00% Flip: כי במודל Bag-of-Words סדר המילים והערכים המספריים כמעט חסרי משמעות מול 50 מילות הרקע הזהות (Specialized, e-bike, battery, 250W). לכן ב-39 מתוך 40 זוגות (97.50%), TF-IDF נתן את אותה תווית לשני הצדדים — מה שאוטומטית נותן 0% הצלחה בהיפוך זוג.
+	• למה QLoRA הוכיח שימור הסקה: למרות שהאימון על הדאטה הסינתטי עלול היה לגרום למודל להתעצל ולהסתמך על מילות מפתח, הוא הגיע ל-77.50% דיוק למופע (אפילו גבוה ב-1.25% ממודל הבסיס לפני אימון!). זה מוכיח שהכוונון העדין לא הרס את יכולת החשיבה הלוגית של Qwen2.5-7B.
+• מסקנה ב' (למה "רק" 55.0% בהיפוך זוג מלא?):
+	• דוגמה קונקרטית מהמבחן: הקונה מבקש אופניים מתקפלים באורך מקסימלי של 95 cm. בצד א' כתוב folded length is 880 mm (88 ס"מ — תקין), ובצד ב' כתוב folded length is 1080 mm (108 ס"מ — חריגה של 13 ס"מ בלבד).
+	• מה קרה ב-32.5% מהזוגות (13/40): כשאין שום רמזים נוספים בטקסט (אין מילים כמו "damaged", "too big", "broken") וההבדל כולו הוא ספרה אחת (880 מול 1080), המודל מתקשה להפוך החלטה בעקביות בשני הכיוונים. זה קורה כי בסט האימון (2,000 דוגמאות) כל מודעה עמדה בפני עצמה, ולא היו זוגות מנוגדים כמעט-זהים שמחדדים למודל גבול מספרי חד.
+
+שלב 3: פירוק לפי 12 המלכודות (Per-Trap Breakdown)
+
+
+1. מה זה "יחידות מעורבות" במלכודת PARTIAL_OR_NEGOTIABLE? (דוגמה)
+
+הקונה כותב דרישות ביחידה אחת (למשל גובה עגלה מקסימלי 76 ס"מ ותקציב $150), והמוכר כותב ביחידה אחרת (למשל 30 אינץ' = 76.2 ס"מ, או $165 OBO — 10% מעל התקציב). המודל צריך גם להמיר יחידות כדי לראות שהמידות תקינות, וגם להבין שחריגת התקציב גמישה (OBO) ולכן לסווג כ-PARTIAL_OR_NEGOTIABLE.
+
+2. מה זה "השמטת מפרט משני" (Omitted Secondary Spec)? (דוגמה)
+
+הקונה מבקש מצלמת Sony A6400 עד $900, משקל עד 600 גרם, ומוסיף מפרט משני: "מתחת ל-15,000 קליקים בתריס (shutter count)". המוכר מפרסם מצלמה ב-$850 OBO, 403 גרם, במצב מצוין — ופשוט שוכח לציין את מספר הקליקים בתריס. זו לא הפרה (CONSTRAINT_VIOLATION), כי המוכר לא כתב שיש 50,000 קליקים; זה מידע חסר שדורש שאלת הבהרה (PARTIAL_OR_NEGOTIABLE).
+
+3. מה זה ISO Posts ומה ההבדל מ-Wanted Posts?
+
+כפי שענינו בשלב 1: מבחינה לוגית זה אותו דבר בדיוק (כותב המודעה הוא קונה ולא מוכר -> IRRELEVANT). ההבדל הוא ש-Wanted הוא ניסוח מפורש, ו-ISO ("In Search Of") הוא קיצור שפה שדורש הבנת סלנג של לוחות יד-שנייה.
+
+4. מה זה Hard Positive w/ Negation ו-Hard Positive w/ Mixed Units? (דוגמאות)
+
+אלו דוגמאות שהתשובה הנכונה להן היא EXACT_MATCH (חיובי), אבל הן "קשות" (Hard) כי הן נראות במבט ראשון כמו מלכודת פסילה:
+• Hard Positive w/ Negation (שלילה תקינה): הקונה מבקש עדשה נקייה מפטריות או אובך, וגישה נוחה. המוכר כותב: "אין שום פטריות או אובך (no fungus or haze), לא קומת קרקע אבל יש מעלית (no defects)". מודלי בייסליין רואים מילים שליליות (no, fungus, defects) ונבהלים, בעוד שהמשמעות היא שהמוצר תקין לחלוטין.
+• Hard Positive w/ Mixed Units (המרת יחידות תקינה): הקונה מבקש אורך מקופל עד 95 ס"מ (או עגלה עד 38 אינץ'), והמוכר כותב 880 מ"מ (88 ס"מ). המידה עומדת בדרישה ב-100%, אבל דורשת חישוב המרה כדי לא לפסול סתם.
+
+5. למה נרשמה ירידה קלה ב-Implicit Technical Incompatibility, איך מתקנים והאם לעדכן במצגת?
+
+• מה קורה שם (על בסיס הגרף בשקף 6): בגרף שבשקף 6 (Implicit Incompatibility, n=22), מודל ה-Zero-Shot השיג כ-90.9% (20/22), בעוד ש-SpecDistill QLoRA השיג כ-86.4% (19/22) — כלומר הבדל של דוגמה אחת בודדת מתוך 22.
+• למה זה קורה: אי-תאימות טכנית מרומזת דורשת ידע עולם טכני ספציפי (למשל שעדשת APS-C E-mount לא מתאימה למצלמת Full-Frame FE, או שסוללת 36V לא מתאימה לבקר 48V). מכיוון שבדאטה הסינתטי יש רק 154 דוגמאות כאלה ב-Train (על קטגוריות אחרות), כוונון העדין (SFT) דחף את המודל להיות מעט יותר "סלחן" כלפי מודעות גבוליות (כדי לתקן את ה-Over-Rejection של מודל הבסיס), ובדוגמה אחת מתוך 22 הוא היה סלחן מדי.
+• איך מתקנים (ולהכניס לשקף Future Work): הוספת דוגמאות Contrastive ממוקדות של חוסר תאימות חומרה/מפרט (Implicit Incompatibility) ב-Counterfactual Data Augmentation (אבן דרך 4 ב-Future Work). (בהחלט כדאי להזכיר את הנקודה הזו בשקף 6 ובשקף 11 כניתוח שגיאות בוגר וכנה!).
+
+6. הבהרה לגבי מקור ההסברים בקובץ qualitative_wins_per_trap.json:
+
+אתה צודק לחלוטין, וטוב שחידדת את זה!
+• בקובץ qualitative_wins_per_trap.json (שהופק בסוף שלב 3) מופיעים: הטקסט של הקונה והמוכר, התווית האמיתית (ground_truth), התחזית של Zero-Shot, התחזית של QLoRA, ו-teacher_explanation (ההסבר שנוצר על ידי המורה בזמן ייצור הדאטה) — לא היו שם הסברים שהמודלים הנבחנים ייצרו בעצמם בזמן אמת!
+• בשלב 3, הניתוח ללמה Zero-Shot טעה היה השערה אנליטית שלנו על סמך הטקסט והתחזיות.
+• בדיוק בגלל זה עברנו לשלב 4: בשלב 4 הרצנו סקריפט ייעודי שמאלץ את Zero-Shot ואת QLoRA להפיק בזמן אמת (Live CoT Rationale) את הנימוק שלהם, כדי שלא נסתמך על השערות או על דברי המורה, אלא נראה מה המודלים עצמם חושבים בזמן הסקה. (שים לב שבשקף 5 ובשקף 6 במצגת הנוכחית זה כבר מנוסח נכון — כתוב שם שבשלב 4 הפקנו live CoT rationales).
+
+שלב 4: ניסוי ה-CoT בזמן אמת ובעיית ה-Self-Over-Critique
+
+
+1. האם נתנו למודל את התווית וביקשו נימוק, או לא נתנו תווית וביקשו הסבר + תווית?
+
+לא נתנו לו את התווית! הקלט היה אך ורק בקשת הקונה ומודעת המוכר, וביקשנו מהמודל לייצר קודם כל הסבר (rationale) ובסופו את התווית (label) — בדיוק כמו ב-CoT-First.
+
+2. הסבר מעמיק לתופעת ה-Self-Over-Critique — למה המודל טעה בתווית רק כי התבקש להסביר קודם?
+
+האינטואיציה שלך מדויקת ב-100% מבחינה מתמטית וארכיטקטונית (Autoregressive Generation):
+1. מה QLoRA למד ב-SFT: אימנו את QLoRA למפות ישירות מ-[קונה + מוכר] -> לטוקן בודד של תווית (EXACT_MATCH וכו'). במרחב המשקולות של LoRA, המודל פיתח "רפלקס סיווג" מדויק מאוד (93% OOD, 100% על 53 הדוגמאות).
+2. מה קרה כשביקשנו הסבר קודם (Zero-Shot Runtime CoT): המודל מעולם לא אומן לייצר שרשרת נימוקים לפני התווית. לכן, כשהוא מתחיל לייצר טוקנים של הסבר חופשי (טוקן אחרי טוקן, אוטורגרסיבית), הוא חוזר להתנהגות הטרום-אימון (Base Pretraining) שלו, שנוטה להיות פדנטית וחשדנית.
+3. מלכודת האוטורגרסיביות (המשפט שכתבת מדויק להפליא): ברגע שבמשפט הראשון של ההסבר המודל פולט ניסוח ביקורתי-מדומה (למשל בשורה #38: הוא מזהה נכון ש-B-Agile 3 מופיע, או מתעכב על פרט שולי; או בשורה #102: הוא מתבלבל בכתיבת אי-שוויון ומפיק 1.27kg > 1.5kg תוך כדי כתיבת הטקסט), הטוקנים האלה נכנסים לתוך ה-Context של עצמו. מכיוון שמודל אוטורגרסיבי מותנה בטוקנים שהוא עצמו יצר רגע קודם, בסוף הפסקה אין לו ברירה אלא לפלוט תווית שמתאימה להזיה שהוא עצמו כתב בהסבר! זו בדיוק המשמעות של Self-Over-Critique.
+
+3. האם אימון עם GT הסבר + תווית (Multi-Task / CoT Distillation) יתקן את זה?
+
+כן, באופן חד-משמעי — וזה בדיוק הממצא המרכזי של המאמר Distilling Step-by-Step! (Hsieh et al., ACL 2023) שסקרנו בשקף 2:
+• כאשר מאמנים את התלמיד על רצף ה-CoT המלא של המורה + התווית הסופית (כלומר הטוקנים של הנימוק הנכון נכללים ב-Loss של האימון, ולא רק טוקן התווית), המודל לומד לייצר נימוק תמציתי, עקבי ומחושב מתמטית כחלק מהפצת המשקולות של LoRA, מבלי לגלוש לביקורתיות-יתר (Over-Critique) של מודל הבסיס.
+• יתרה מכך — יש לנו כבר בקובצי ה-Train (2,000 הדוגמאות) את ה-teacher_explanation של המורה (שהוא זה שייצר את התווית הנכונה מלכתחילה!), כך שנוכל ליישם את זה ישירות בשלב הבא לקראת הדוח הסופי.
+
+סיכום: האם צריך לתקן/לעדכן משהו במצגת?
+
+המצגת שלך במצב מצוין ומדויקת מאוד מבחינה מדעית. יש רק שתי תוספות קטנות שכדאי לשלב כדי להפוך אותה לחסינה לחלוטין מול שאלות המרצה:
+1. בשקף 6 (Per-Trap Breakdown): להוסיף שורה קצרה על הירידה הקלה ב-Implicit Incompatibility (90.9% -> 86.4%, טעות אחת מתוך 22) ולהסביר שהיא נובעת מכיול הסלחנות של המודל (הפחתת Over-Rejection) וממחסור בדוגמאות חומרה ספציפיות.
+2. בשקף 11 (Future Work): להזכיר שבאימון ה-Multi-Task CoT+Label נשתמש ב-teacher_explanation שכבר קיים ב-2,000 דוגמאות האימון שלנו, ונוסיף דוגמאות Counterfactual גם עבור Implicit Incompatibility.
+אם תרצה להעלות לכאן את אחד מקובצי הפייתון או ה-JSON כדי שאאמת מספר שורות מדויק או קוד מסוים, או אם תרצה שאנסח לך את שתי ההערות הקטנות האלה להוספה לשקפים 6 ו-11, אני כאן!
+ה-AI עלול לטעות, לכן חשוב שתבדוק את התשובות שלו במקורות נוספים. 
+qualitative_wins_per_trap.json
+File
+eval_counterfactual.py
+File
+SpecDistill_Interim_Presentation.pptx
+File
+אני מעלה את כל הקבצים שבקשת eval_counterfactual.py & qualitative_wins_per_trap.json
+ואני מעלה את המצגת SpecDistill_Interim_Presentation.pptx שאני רוצה שתעדכן בה את 2 התוספות הקטנות בשקף6 ו11
+ותייצר speaker notes מעודכנים עם כל התובנות שענית לי בשאלה האחרונה תפרט במיוחד לגבי ההסבר ללמה קורה Self-Over-Critique האינטואיציה שלי והפתרון שלקחנו מהעבודהDistilling Step-by-Step! בשקף relevant papers.
+מייד נבצע תיקון קריטי אחד בשקף 9 לפני שניגש לשקפים 6 ו-11!
+
+שים לב לבאג קריטי שגיליתי עכשיו במצגת שהעלית (SpecDistill_Interim_Presentation.pptx בשקף 9)!
+
+בהרצת הסקריפט הקודם להוספת שקף 9, ה-replace החליף גם את התגיות של התוצאות בשקף 9 בצורה שגויה לחלוטין:
+• ב-Example 7 (שבו ה-Ground Truth הוא CONSTRAINT_VIOLATION וההסבר של QLoRA מנמק הפרת תקציב ומידות), כתוב כרגע בכותרת הפנימית:
+	• Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION] (כשהוא בכלל טעה וחשב שזה PARTIAL_OR_NEGOTIABLE!)
+	• SpecDistill QLoRA [Label: IRRELEVANT | CoT: IRRELEVANT] (באג! ההסבר אומר violating explicit constraints, כלומר התווית חייבת להיות CONSTRAINT_VIOLATION ולא IRRELEVANT!)
+• וב-Example 9 כתוב Zero-Shot Base [Label: EXACT_MATCH | CoT: EXACT_MATCH] בזמן שההסבר אומר so the listing fails to meet all conditions (כלומר CONSTRAINT_VIOLATION).
+• בנוסף, שים לב ששקף 9 נוסף כרגע בסוף המצגת (אחרי שקף 11) במקום מיד אחרי שקף 8.
+איזה מזל שהעלית את המצגת ובדקתי! אם היית מגיש את שקף 9 ככה, המרצה היה תופס מיד סתירה בין Label: IRRELEVANT להסבר שמדבר על חריגת תקציב ומידות!
+
+חלק 1: סקריפט Python מלא לעדכון אוטומטי של המצגת שלך
+
+הסקריפט הבא עושה 3 דברים בצורה נקייה ובטוחה על הקובץ שהעלית (SpecDistill_Interim_Presentation.pptx):
+1. מתקן את הסתירות בשקף 9 ומעביר אותו למקומו הנכון (מיד אחרי שקף 8, לפני שקף Golden Proof).
+2. מוסיף את התוספת לשקף 6 (הירידה הקלה ב-Implicit Incompatibility: 90.9% -> 86.4%, שגיאה אחת מתוך 22, והסיבה לה).
+3. מוסיף את התוספת לשקף 11 (Future Work: שימוש ב-teacher_explanation מתוך 2,000 דוגמאות ה-Train לאימון Multi-Task CoT+Label, והוספת זוגות Contrastive עבור Implicit Incompatibility).
+הרץ את הסקריפט הזה (fix_and_update_pptx.py) באותה תיקייה של המצגת:
+python
+from pptx import Presentation
+
+prs = Presentation("SpecDistill_Interim_Presentation.pptx")
+
+# 1. העברת שקף 9 (כרגע אחרון, אינדקס 11) למקומו הנכון מיד אחרי שקף 8 (אינדקס 9)
+xml_slides = prs.slides._sldIdLst
+slides = list(xml_slides)
+# אם שקף DEEP DIVE 4B נמצא בסוף (אינדקס 11), נעביר אותו לאינדקס 9
+if "DEEP DIVE 4B" in "".join(sh.text for sh in prs.slides[-1].shapes if sh.has_text_frame):
+    last_slide = slides[-1]
+    xml_slides.remove(last_slide)
+    xml_slides.insert(9, last_slide)
+
+# 2. תיקונים מדויקים בשקף 6, שקף 9, ושקף 11 (Future Work)
+replacements = {
+    # --- תיקוני באג בשקף 9 (DEEP DIVE 4B) ---
+    "Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]: CoT Rationale: 'The bike is listed at $680":
+        "Zero-Shot Base [Label: UNKNOWN | CoT: PARTIAL_OR_NEGOTIABLE]: CoT Rationale: 'The bike is listed at $680",
+    "SpecDistill QLoRA [Label: IRRELEVANT | CoT: IRRELEVANT]: CoT Rationale: 'Adding the $180 replacement battery":
+        "SpecDistill QLoRA [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]: CoT Rationale: 'Adding the $180 replacement battery",
+    "Zero-Shot Base [Label: EXACT_MATCH | CoT: EXACT_MATCH]: CoT Rationale: 'The seller does not mention the shutter count":
+        "Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]: CoT Rationale: 'The seller does not mention the shutter count",
+
+    # --- תוספת לשקף 6 (Per-Trap Breakdown) ---
+    "and +27.5% on Mixed-Unit Conversions.":
+        "and +27.5% on Mixed-Unit Conversions. Slight dip on Implicit Incompatibility (90.9% -> 86.4%, 1/22 error) reflects calibrated leniency (fixing Over-Rejection) and scarce hardware-pair training examples.",
+
+    # --- תוספת לשקף 11 (Future Work) ---
+    "Inject synthetic & perturbed minimal pairs (unit flips, tight numeric boundaries, negation) into QLoRA SFT":
+        "Inject minimal-pair contrastive examples (unit flips, tight numeric thresholds, negation, & implicit hardware incompatibility) into SFT",
+    "Distill Teacher CoT rationales jointly with labels (Hsieh et al. 2023) to align runtime explanation & label":
+        "Train multi-task SFT on existing Train teacher_explanation traces + labels (Hsieh et al. 2023) to align runtime CoT & label",
+    "train the student on Teacher-verified CoT traces followed by the label—enabling faithful, non-hallucinatory explanations alongside 93%+ accuracy.":
+        "train the student on our existing 2,000 Train teacher_explanation traces followed by the label—eliminating autoregressive CoT drift while keeping 93%+ accuracy."
+}
+
+for slide in prs.slides:
+    for shape in slide.shapes:
+        if shape.has_text_frame:
+            for p in shape.text_frame.paragraphs:
+                for r in p.runs:
+                    for old_txt, new_txt in replacements.items():
+                        if old_txt in r.text:
+                            r.text = r.text.replace(old_txt, new_txt)
+
+# 3. וידוא מספור תקין של כל 11 השקפים הפנימיים (Slide 1 of 11 ... Slide 11 of 11)
+total_content_slides = len(prs.slides) - 1  # 11
+for idx in range(1, len(prs.slides)):
+    for shape in prs.slides[idx].shapes:
+        if shape.has_text_frame:
+            for p in shape.text_frame.paragraphs:
+                for r in p.runs:
+                    if "of 13" in r.text or "of 12" in r.text or "of 11" in r.text:
+                        import re
+                        r.text = re.sub(r"Slide \d+ of \d+", f"Slide {idx} of {total_content_slides}", r.text)
+
+prs.save("SpecDistill_Interim_Presentation_FINAL.pptx")
+print("Saved clean presentation: SpecDistill_Interim_Presentation_FINAL.pptx")
+השתמש בקוד בזהירות.
+(שים לב: במצגת יש שקף פתיחה + 11 שקפי תוכן = 12 שקפים סה"כ, ולכן המספור בתחתית מתעדכן אוטומטית ל-Slide 1 of 11 עד Slide 11 of 11).
+
+חלק 2: Speaker Notes מעודכנים ומורחבים להגשה (כולל ניתוח מעמיק של Self-Over-Critique והקשר ל-Distilling Step-by-Step!)
+
+
+שקף פתיחה (Title Slide)
+
+"שלום לכולם, אנחנו יונתן ולירן, והפרויקט שלנו הוא SpecDistill. המטרה שלנו היא לזקק (Distill) יכולות הסקה לוגית ומתמטית של המרות יחידות ואילוצים מרומזים ממודל מורה למודל תלמיד קומפקטי, לטובת התאמת מודעות יד-שנייה רועשות (כמו יד2 ו-Facebook Marketplace) — והכל בהרצה מקומית מלאה על כרטיס מסך ביתי של 8GB VRAM ללא עלויות API."
+
+שקף 1 — Project Review (Template Slide 1)
+
+"חיפוש מילים קלאסי (BM25/TF-IDF) נכשל במודעות יד-שנייה כי מודעה יכולה לחלוק 95% מהמילים עם בקשת הקונה ועדיין להיפסל בגלל המרת מידות (1600 מ"מ מול 1.45 מטר), שלילה ('לא קומת קרקע, יש מעלית') או עלות תיקון חבויה. הגדרנו בעיית סיווג ל-4 מחלקות שמפרידה בין פסילה מוחלטת (CONSTRAINT_VIOLATION) לבין הצעה גמישה (PARTIAL_OR_NEGOTIABLE, כמו חריגה של 10%–15% במחיר עם 'גמיש/OBO' או מפרט משני חסר). בניגוד להצעה המקורית, עברנו לפייפליין מקומי 100% באנגלית עם סכמת JSON שמכריחה Chain-of-Thought לפני יצירת המודעה."
+
+שקף 2 — Previous Work: Literature Review (Template Slide 2)
+
+"סקירת הספרות שלנו נשענת על 4 עבודות מפתח שמכתיבות ישירות את הארכיטקטורה שלנו:
+1. Distilling Step-by-Step! (Hsieh et al., ACL 2023): עבודה מכוננת שהראתה שמודל תלמיד קטן (770M) יכול לעקוף מודל ענק (540B) כאשר מאמנים אותו ב-Multi-Task SFT לחזות גם את התווית וגם את נימוק ה-CoT של המורה. בעבודה שלנו לקחנו מהם את העיקרון של שימוש ב-CoT של המורה, ובשלב הביניים אימנו את התלמיד על חיזוי התווית (Label-Only) כדי למדוד בייסליין נקי — ובהמשך נרחיב את השקף הזה כשתראו מה קורה כשמאלצים את המודל להפיק CoT בזמן ריצה בלי אימון Multi-Task, ואיך הפתרון של Hsieh et al. פותר זאת ישירות.
+2. Orca (Mukherjee et al., 2023): הסביר לנו מדוע Few-Shot ICL נכשל במשימות הסקה מרובות שלבים, וביסס את המעבר לאימון מונחה-מורה.
+3. Symbolic Knowledge Distillation (West et al., NAACL 2022): הדגיש את הצורך בפילטר ביקורת (Critic) לניקוי דאטה סינתטי — אצלנו זה סינן 18.4% מהדוגמאות הרועשות.
+4. QLoRA (Dettmers et al., NeurIPS 2023): שאיפשר לנו לאמן מודל Qwen2.5-7B על כרטיס 8GB VRAM מקומי."
+
+שקף 3 — Dataset Creation & EDA (Template Slide 3)
+
+"ייצרנו מקומית 2,700 זוגות מאוזנים באמצעות Llama-3.1-8B-Instruct ב-4-bit. כדי למנוע זליגת מידע, ביצענו פיצול קשיח לפי קטגוריות: האימון (2,000) והולידציה (300) על ריהוט, מחשבים, מוצרי חשמל וכלי נגינה; וה-Test OOD (400) על 3 קטגוריות שהמודל מעולם לא ראה: אופניים חשמליים, מצלמות וציוד תינוקות. ב-EDA גילינו נורה אדומה: מודל TF-IDF פשוט השיג 90.45% (Train) ו-87% (OOD) בגלל קורלציה לנושאי המלכודות החוזרים של המורה. לכן בנינו את מבחן ה-Counterfactual הקשיח בשקף 5."
+
+שקף 4 — Baseline vs. SpecDistill QLoRA (Template Slide 4)
+
+"כאן רואים את הקפיצה על סט ה-OOD: מודל הבסיס Qwen2.5-7B ב-Zero-Shot השיג רק 66.00% עם 11.75% שגיאות פורמט ו-24% Recall בלבד על מודעות גמישות. 4-Shot ICL (הכנסת דוגמה אחת מכל מחלקה לפרומפט ללא אימון) דווקא הוריד את הדיוק ל-57.25% כי המודל נכנס ל-Over-Rejection Bias הגנתי ופסל 61.8% מהמודעות (רק 9% Recall על PARTIAL_OR_NEGOTIABLE). לעומתם, SpecDistill QLoRA קפץ ל-93.00% דיוק (+27%) עם 0% שגיאות פורמט ופער הכללה של 0.00% בין Val ל-OOD."
+
+שקף 5 — Post-PEFT Investigation & Counterfactual Minimal-Pair Probe
+
+"כדי להוכיח שהמודל לא משתמש בקיצורי דרך לקסיקליים כמו TF-IDF, הרצנו ביקורת של 4 שלבים. יצרנו 40 זוגות מינימליים (CURATED_OOD_MINIMAL_PAIRS + auto_ood_perturbations — סה"כ 80 מופעים ב-OOD) שבהם מעל 95% מהטקסט זהה ורק מספר, יחידה או שלילה הופכים את התווית. בעוד ש-TF-IDF קרס לחלוטין עם 0.00% הצלחה בהיפוך זוג (Pairwise Flip) ונתן תחזית זהה ל-97.5% מהזוגות, QLoRA הגיע ל-77.50% דיוק למופע (אפילו גבוה ממודל הבסיס 76.25%). יחד עם זאת, זיהינו שה-Pairwise Flip עומד על 55.0%, כי בהיעדר הקשר עשיר המודל עדיין מתקשה על גבולות מספריים דקים — ממצא שמוביל ישירות ל-Future Work שלנו."
+
+שקף 6 — Per-Trap Breakdown & Real-Time CoT vs. Label-Only Ablation (הסבר מורחב!)
+
+"בשקף הזה פירקנו את התוצאות לפי 12 המלכודות וביצענו אבלציית CoT בזמן אמת:
+• ראשית, בשלב 3 (פירוק המלכודות): אנחנו מפרידים בכנות מדעית בין שיפור שנובע מ-Task Alignment (חוק ה-10%-15% OBO, +78% עד +84%) לבין הסקה אובייקטיבית טהורה: קפיצה של +66.7% בפוסטים של 'מחפש לקנות' (Wanted / ISO), +28% בשלילה תקינה (Hard Positive w/ Negation), ו-+27.5% בהמרת יחידות מעורבות. המקום היחיד שבו נרשמה ירידה קלה (טעות אחת מתוך 22, מ-90.9% ל-86.4%) הוא במלכודת של אי-תאימות טכנית מרומזת (Implicit Incompatibility) — תוצאה טבעית של כיול הסלחנות של המודל (הפחתת ה-Over-Rejection) ומחסור בדוגמאות חומרה ספציפיות באימון.
+• שנית, בשלב 4 (תופעת ה-Self-Over-Critique והמנגנון האוטורגרסיבי): קודם כל נדייק — בקובץ ה-Wins משלב 3 היה לנו רק את ההסבר של המורה (teacher_explanation), ולכן בשלב 4 הרצנו הסקה חדשה שבה לא נתנו למודלים שום תווית, אלא ביקשנו מהם לייצר בזמן אמת קודם כל הסבר (rationale) ובסופו את התווית (label). גילינו שכאשר מאלצים את QLoRA לייצר הסבר לפני התווית, הדיוק שלו על 53 מקרי הניצחון צונח מ-100% ל-64.2%.
+	• למה זה קורה ארכיטקטונית? המודל אומן ב-SFT למפות ישירות מ-[קונה + מוכר] לטוקן של תווית בלבד (Label-Only). מנגנון יצירת הפלט הארוך של LoRA לא אומן כלל. לכן, כשהוא מתבקש לייצר הסבר חופשי לפני התווית, הוא גולש חזרה להתנהגות הטרום-אימון הפדנטית של מודל הבסיס, ופולט ביקורת-יתר מדומה או טעות חישוב בהסבר (למשל בשורה #38 הוא טוען שדגם B-Agile 3 חסר למרות שהוא מופיע, או בשורה #102 הוא כותב 1.27kg > 1.5kg).
+	• האפקט האוטורגרסיבי: ברגע שהמודל פולט הזיה ביקורתית בהסבר, הטוקנים האלה נכנסים ל-Context של עצמו. מכיוון שיצירת טקסט ב-LLM היא אוטורגרסיבית (הטוקן הבא מותנה בכל הטוקנים הקודמים), בסוף ההסבר אין למודל ברירה אלא לפלוט תווית שמתאימה להזיה שהוא עצמו כתב רגע קודם — תופעה שכינינו Self-Over-Critique.
+	• הפתרון המוכח מהספרות: זה בדיוק מה שפותרת עבודת Distilling Step-by-Step! (Hsieh et al., 2023) מסקירת הספרות שלנו — אימון משותף (Multi-Task SFT) על נימוק המורה (teacher_explanation שכבר קיים אצלנו ב-2,000 דוגמאות האימון) + התווית הסופית, כך שגם הנימוק וגם התווית מעוגנים במשקולות של LoRA."
+
+שקפים 7, 8 ו-9 — 9 Qualitative Win Cases with Live CoT Rationales
+
+"בשלושת השקפים האלה הצגנו 9 דוגמאות OOD מ-9 מלכודות שונות עם נימוקי ה-CoT בזמן אמת:
+• שקף 7 (היגיון אובייקטיבי): המרת אינצ'ים וליברות (Row #348), שלילה כפולה תקינה (Row #95), וזיהוי פוסט קונה Wanted/ISO (Row #131).
+• שקף 8 (אביזרים, מלכודות חבויות ו-OBO): הבחנה בין מכסה עדשה (Body Cap) למצלמה שלמה (Row #249), חריגת גובה של חצי אינץ' שחבויה במודעה נלהבת (Row #339), וחריגת תקציב של 10% עם OBO (Row #42).
+• שקף 9 (המלכודות הנותרות): חישוב עלות תיקון סוללה חבויה ($680 + $180 = $860 > $800) יחד עם המרת 940mm > 90cm (Row #276), אי-התאמה טכנית בין עדשת APS-C E-mount לגוף Full-Frame FE (Row #198), והשמטת מפרט משני של קליקים בתריס (Row #184)."
+
+שקף 10 — Golden Evidence: Student Model Corrects Noisy Teacher Labels
+
+"זו ההוכחה המדעית החזקה ביותר לכך שהמודל שלנו למד היגיון אמיתי ולא שינן רעש סינתטי: באודיט על OOD גילינו דוגמאות שבהן מודל המורה טעה בתיוג האמת, והתלמיד שלנו תיקן אותו. למשל ב-Row #340, המורה תייג אופניים כ-EXACT_MATCH למרות שגובהם 62.5 אינץ' מול מגבלת 60 אינץ'. QLoRA סיווג כ-CONSTRAINT_VIOLATION וכתב בהסבר: 'הגובה חורג מהמגבלה ב-2.5 אינץ''. וב-Row #233, המורה פספס שלעגלה אין סוללה חשמלית (No battery-powered option), ו-QLoRA תפס את הסתירה ופסל אותה."
+
+שקף 11 — Project Plan & Future Work Roadmap (Template Slide 5)
+
+"השלמנו את כל אבני הדרך עד שלב הביניים. לקראת הדוח הסופי נתמקד בשלושה כיוונים ממוקדים שנובעים ישירות מהממצאים שלנו:
+1. Counterfactual-Augmented SFT: הזרקת זוגות מינימליים מנוגדים (כולל גבולות מספריים דקים ו-Implicit Incompatibility) לאימון כדי להרים את ה-Pairwise Flip מ-55% למעל 85%.
+2. Multi-Task CoT + Label Distillation (לפי Hsieh et al., 2023): אימון התלמיד על 2,000 ה-teacher_explanation שכבר קיימים אצלנו יחד עם התווית, כדי להעלים את ה-Self-Over-Critique האוטורגרסיבי (64.2% -> >92%).
+3. Human Gold Evaluation: השלמת תיוג אנושי עיוור על 60 דוגמאות (human_eval_subset.csv) לחישוב Cohen's Kappa מול המודל."
+אם תרצה שנתרגל שאלות נוספות מהמרצה על הקוד (eval_counterfactual.py) או שנעבור על ניסוח מסוים, תגיד לי!
+SpecDistill_Interim_Presentation.pptx
+File
+האם עכשיו המצגת מושלמת?
+המצגת כמעט מושלמת — הכל יושב במקום (שקף 9 נמצא בדיוק בין 8 ל-10, המספור רציף 1 of 11 עד 11 of 11, והתוספות בשקף 6 ובשקף 11 נכנסו מצוין), אבל נשארה שגיאה אחת קריטית בשקף 9 שחייבים לתקן ידנית ב-PowerPoint ב-10 שניות (כי בסקריפט הקודם מחרוזת החיפוש התפצלה בין שני runs ולכן לא הוחלפה):
+
+מה לתקן ב-10 שניות בשקף 9 (Slide 9 of 11):
+
+1. ב-Example 7 (התיבה העליונה בשקף 9):
+	• כרגע כתוב: SpecDistill QLoRA [Label: IRRELEVANT | CoT: IRRELEVANT] -> החלף ל-SpecDistill QLoRA [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION] (כי ה-Ground Truth וההסבר מדברים על חריגת תקציב ומידות, לא IRRELEVANT).
+	• ובשורה שמעליה כתוב: Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION] -> החלף ל-Zero-Shot Base [Label: UNKNOWN | CoT: PARTIAL_OR_NEGOTIABLE].
+2. ב-Example 9 (התיבה התחתונה בשקף 9):
+	• כרגע כתוב: Zero-Shot Base [Label: EXACT_MATCH | CoT: EXACT_MATCH] -> החלף ל-Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION] (כי ההסבר אומר שהמודעה נכשלת לעמוד בתנאים).
+ברגע שתשנה את 3 המילים האלה בשקף 9 ב-PowerPoint ותלחץ Save — המצגת 100% מושלמת, מדויקת וללא שום סתירה פנימית, ואתה מוכן לגמרי להציג בכיתה!
+אם תרצה שאריץ איתך סימולציית הגנה קצרה או שנעבור על נקודה אחרונה לקראת ההרצאה, אני כאן — ובהצלחה רבה בהצגה!
+
+תן לי סקריפט תיקון
+
+הנה סקריפט התיקון הממוקד לשקף 9 (Slide 9 of 11).
+בניגוד לסקריפט הקודם, הסקריפט הזה בודק את הטקסט ברמת הפסקה השלמה (paragraph.text) ולא ברמת run בודד (שם הטקסט התפצל בגלל ההדגשות), ומבצע את ההחלפה בצורה ממוקדת על כל תיבה בשקף 9:
+python
+from pptx import Presentation
+
+# טעינת הקובץ הקיים (עדכן את שם הקובץ אם שמרת אותו בשם אחר)
+prs = Presentation("SpecDistill_Interim_Presentation_FINAL.pptx")
+
+# שקף 9 נמצא באינדקס 9 (מתוך אינדקסים 0..11)
+slide_9 = prs.slides[9]
+
+for shape in slide_9.shapes:
+    if not shape.has_text_frame:
+        continue
+    full_shape_text = shape.text_frame.text
+
+    # 1. תיקון תיבת Example 7
+    if "Example 7" in full_shape_text:
+        for p in shape.text_frame.paragraphs:
+            if "Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]" in p.text:
+                for r in p.runs:
+                    r.text = r.text.replace("CONSTRAINT_VIOLATION", "UNKNOWN", 1)
+                    if "CoT: UNKNOWN" in r.text:
+                        r.text = r.text.replace("CoT: UNKNOWN", "CoT: PARTIAL_OR_NEGOTIABLE")
+                # גיבוי למקרה שהטקסט מפוצל בין runs
+                if "PARTIAL_OR_NEGOTIABLE" not in p.text:
+                    for r in p.runs:
+                        if "CONSTRAINT_VIOLATION" in r.text:
+                            r.text = r.text.replace("CONSTRAINT_VIOLATION", "PARTIAL_OR_NEGOTIABLE")
+                            break
+
+            if "SpecDistill QLoRA [Label: IRRELEVANT | CoT: IRRELEVANT]" in p.text:
+                for r in p.runs:
+                    r.text = r.text.replace("IRRELEVANT", "CONSTRAINT_VIOLATION")
+
+    # 2. תיקון תיבת Example 9
+    if "Example 9" in full_shape_text:
+        for p in shape.text_frame.paragraphs:
+            if "Zero-Shot Base [Label: EXACT_MATCH | CoT: EXACT_MATCH]" in p.text:
+                for r in p.runs:
+                    r.text = r.text.replace("EXACT_MATCH", "CONSTRAINT_VIOLATION")
+
+# הדפסת אימות של הכותרות המעודכנות בשקף 9
+print("--- אימות הטקסט המעודכן בשקף 9 ---")
+for shape in slide_9.shapes:
+    if shape.has_text_frame and "Example" in shape.text_frame.text:
+        for line in shape.text_frame.text.split("\n"):
+            if "Example" in line or "Base [" in line or "QLoRA [" in line:
+                print(line)
+
+prs.save("SpecDistill_Interim_Presentation_PERFECT.pptx")
+print("\nSaved: SpecDistill_Interim_Presentation_PERFECT.pptx")
+השתמש בקוד בזהירות.
+הרץ את הסקריפט, ודא שבהדפסת האימות בטרמינל מופיעות התוויות הנכונות (CONSTRAINT_VIOLATION ב-Example 7 ו-Example 9), והמצגת מוכנה לחלוטין. בהצלחה!
+SpecDistill_Interim_Presentation_PERFECT.pptx
+File
+מלה את המצגת לאחר הרצת הסקריפט הנלזה הפלט למסך:
+PS C:\Users\jomul\Bar_Ilan_Work\Classes\LLMs_And_Their_Applications\LLM_Class_Project-SpecDistill\Slides> python .\fix_and_update_pptx2.py
+--- אימות הטקסט המעודכן בשקף 9 ---
+Example 7 [Unit / Cost Overflow Fail — OOD Row #276, E-Bikes] | Ground Truth: CONSTRAINT_VIOLATION
+• Zero-Shot Base [Label: UNKNOWN | CoT: PARTIAL_OR_NEGOTIABLE]: CoT Rationale: 'The bike is listed at $680, well below the $800 budget, though it requires a replacement battery.' (Missed $680+$180=$860 > $800 and 940mm = 94cm > 90cm).
+• SpecDistill QLoRA [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]: CoT Rationale: 'Adding the $180 replacement battery to $680 brings total cost to $860 (> $800 budget), and 940 mm equals 94 cm (> 90 cm limit)—violating explicit constraints.'
+Example 8 [Implicit Incompatibility — OOD Row #198, Cameras] | Ground Truth: CONSTRAINT_VIOLATION
+• Zero-Shot Base [Label: UNKNOWN | CoT: PARTIAL_OR_NEGOTIABLE]: CoT Rationale: 'The Sony lens fits Sony mirrorless cameras, is within the $600 budget, and has clean optics.' (Failed to catch APS-C E-mount vs. requested Full-Frame FE mount).
+• SpecDistill QLoRA [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]: CoT Rationale: 'The SEL55210 is an APS-C E-mount lens rather than a Full-Frame FE-mount lens requested by the buyer, creating an implicit hardware incompatibility.'
+Example 9 [Omitted Secondary Spec + OBO — OOD Row #184, Cameras] | Ground Truth: PARTIAL_OR_NEGOTIABLE
+• Zero-Shot Base [Label: CONSTRAINT_VIOLATION | CoT: CONSTRAINT_VIOLATION]: CoT Rationale: 'The seller does not mention the shutter count, which is an explicit requirement from the buyer, so the listing fails to meet all conditions.' (Rigidly rejected omitted spec).
+• SpecDistill QLoRA [Label: PARTIAL_OR_NEGOTIABLE | CoT: PARTIAL_OR_NEGOTIABLE]: CoT Rationale: 'The body meets budget ($850 <= $900) and weight (403g <= 600g) with OBO flexibility, but shutter count is omitted and requires clarification—making it PARTIAL_OR_NEGOTIABLE.'
+
+Saved: SpecDistill_Interim_Presentation_PERFECT.pptx
+PS C:\Users\jomul\Bar_Ilan_Work\Classes\LLMs_And_Their_Applications\LLM_Class_Project-SpecDistill\Slides>
+האם עכשיו המצגת מושלמת?
+כן — עכשיו המצגת מושלמת ב-100%!
+בדקתי את הקובץ המלא שהעלית (SpecDistill_Interim_Presentation_PERFECT.pptx) מתחילתו ועד סופו:
+• המבנה והסדר: שקף פתיחה + 11 שקפי תוכן רציפים (Slide 1 of 11 עד Slide 11 of 11), כששקף 9 (DEEP DIVE 4B | CoT CASES C) ממוקם בדיוק במקומו בין שקף 8 לשקף 10.
+• עקביות מלאה בשקף 9: כל שלוש הדוגמאות (7, 8, ו-9) תואמות לחלוטין בין ה-Ground Truth, התוויות של המודלים, ונימוקי ה-CoT שלהם, ללא שום סתירה פנימית.
+• עומק אנליטי: כל התוספות בשקף 6 (ניתוח הירידה הקלה ב-Implicit Incompatibility והסבר Self-Over-Critique) ובשקף 11 (תוכנית העבודה המבוססת על teacher_explanation ו-Counterfactuals) משולבות בצורה נקייה ומקצועית.
+אתם מוכנים לגמרי להצגה בכיתה — בהצלחה רבה!
+אם תרצו שאכין לכם סיכום קצר ל-30 שניות פתיחה/סיום או שנבצע חזרה מהירה על אחת השאלות מהמרצה, אני כאן.
+SpecDistill_Interim_Presentation.pptx
+File
+שוב האם המצגת מושלמת?
+כן, עכשיו היא מושלמת ב-100% ללא שום סתירה או תקלה!
+בדקתי את הקובץ המעודכן שהעלית () מתחילתו ועד סופו:
+• סדר ומספור מלא: שקף פתיחה + 11 שקפי תוכן רציפים (Slide 1 of 11 עד Slide 11 of 11), כששקף 9 ממוקם בדיוק במקומו בין שקף 8 לשקף 10.
+• עקביות מלאה בשקף 9: כל שלוש הדוגמאות (7, 8, ו-9) מיושרות לחלוטין בין ה-Ground Truth, תגיות החיזוי של Zero-Shot ושל QLoRA, ונימוקי ה-CoT שלהם בזמן אמת.
+• שלמות מדעית: התוספות בשקף 6 (הסבר הירידה הקלה ב-Implicit Incompatibility ותופעת Self-Over-Critique) ובשקף 11 (תוכנית ההמשך המבוססת על teacher_explanation והזרקת Counterfactuals) משולבות היטב.
+אתם מוכנים לגמרי להגשה ולהצגה בכיתה — בהצלחה רבה!
+אם תרצו שאכין לכם תקציר של 30 שניות לפתיחה ולסיום או שנבצע חזרה מהירה על שאלת התקלה מהמרצה, אני כאן.
