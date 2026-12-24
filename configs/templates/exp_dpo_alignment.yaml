@@ -1,0 +1,66 @@
+experiment:
+  name: "specdistill_dpo_alignment"
+  seed: 42
+  output_dir: "models/specdistill-dpo-qlora"
+
+models:
+  teacher_model_id: "meta-llama/Llama-3.1-8B-Instruct"
+  student_model_id: "Qwen/Qwen2.5-7B-Instruct"
+  quantization:
+    load_in_4bit: true
+    bnb_4bit_quant_type: "nf4"
+    bnb_4bit_compute_dtype: "bfloat16"
+    bnb_4bit_use_double_quant: true
+
+data:
+  train_file: "data/train.jsonl"
+  val_file: "data/val.jsonl"
+  test_file: "data/test_ood.jsonl"
+  counts:
+    train: 2000
+    val: 300
+    test: 400
+  generation:
+    batch_size: 4
+    max_new_tokens: 360
+    temperature: 0.75
+    top_p: 0.9
+    max_length: 1280
+  counterfactual:
+    enabled: false
+    augment_ratio: 1.0
+    pairs_file: "data/counterfactual_minimal_pairs.jsonl"
+
+training:
+  strategy: "dpo_preference"
+  lora:
+    r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    target_modules:
+      - "q_proj"
+      - "k_proj"
+      - "v_proj"
+      - "o_proj"
+      - "gate_proj"
+      - "up_proj"
+      - "down_proj"
+  hyperparams:
+    num_train_epochs: 1
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 16
+    max_length: 352
+    learning_rate: 0.0001
+    lr_scheduler_type: "cosine"
+    warmup_ratio: 0.05
+    optim: "paged_adamw_8bit"
+    save_steps: 5
+
+evaluation:
+  batch_size: 4
+  max_new_tokens_label: 30
+  max_new_tokens_cot: 180
+
+multimodal_hook:
+  enabled: false
+  vision_backbone: "google/vit-base-patch16-224"

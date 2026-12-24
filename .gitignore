@@ -3,3 +3,6 @@
 /results/*
 /.vscode/*
 /models/*
+__pycache__/
+*.py[cod]
+verification_sandbox/
